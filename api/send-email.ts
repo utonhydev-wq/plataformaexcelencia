@@ -287,7 +287,7 @@ function buildEmailLayout(params: {
   const safeHeading = escapeHtml(params.heading);
   const safeCtaLabel = escapeHtml(params.ctaLabel);
   const safeCtaUrl = escapeHtml(params.ctaUrl);
-  const safeLogoUrl = escapeHtml(`${params.ctaUrl}/email-logo.png`);
+  const safeLogoUrl = escapeHtml(`${params.ctaUrl}/email-logo.png?v=2`);
 
   return `<!DOCTYPE html>
 <html lang="pt-BR">
