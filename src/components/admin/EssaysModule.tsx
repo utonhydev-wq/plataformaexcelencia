@@ -18,6 +18,7 @@ import {
   FileText,
   Image as ImageIcon,
   ListOrdered,
+  Loader2,
   Mail,
   Pencil,
   Plus,
@@ -26,6 +27,7 @@ import {
   Trash2,
   Upload,
   X,
+  ZoomIn,
 } from 'lucide-react';
 import { COMPETENCY_META, ESSAY_DIAGNOSTIC_CRITERIA } from '../../data/curriculumCatalog';
 import { deleteEssayAsset, uploadEssayAsset } from '../../lib/firebase';
@@ -33,6 +35,7 @@ import { usePortal } from '../../services/dataStore';
 import { sendPortalEmailNotification } from '../../services/emailService';
 import type { Essay } from '../../types/academic';
 import { calculateEssayDelayDays, calculateEssayTotalScore } from '../../utils/academicMetrics';
+import { compressEssayImage, formatFileSizeKb } from '../../utils/imageCompressor';
 import {
   EmptyChartState,
   PORTAL_TOOLTIP_PROPS,
@@ -106,12 +109,11 @@ export function EssaysModule({ selectedStudentId }: { selectedStudentId: string 
     c4: '',
     c5: '',
   });
-  const [essayImages, setEssayImages] = useState<
-    { id: string; label: string; dataUrl: string; storagePath?: string }[]
-  >([]);
+  const [essayImages, setEssayImages] = useState<Essay['essayImages']>([]);
   const [correctionFileName, setCorrectionFileName] = useState<string | undefined>(undefined);
   const [correctionFileUrl, setCorrectionFileUrl] = useState<string | undefined>(undefined);
   const [correctionStoragePath, setCorrectionStoragePath] = useState<string | undefined>(undefined);
+  const [correctionFileSizeBytes, setCorrectionFileSizeBytes] = useState<number | undefined>(undefined);
   const [isPublished, setIsPublished] = useState(true);
   const [notifyByEmail, setNotifyByEmail] = useState(true);
 
@@ -253,6 +255,7 @@ export function EssaysModule({ selectedStudentId }: { selectedStudentId: string 
     setCorrectionFileName(undefined);
     setCorrectionFileUrl(undefined);
     setCorrectionStoragePath(undefined);
+    setCorrectionFileSizeBytes(undefined);
     setIsPublished(true);
     setNotifyByEmail(true);
     setUploadError(null);
@@ -295,6 +298,7 @@ export function EssaysModule({ selectedStudentId }: { selectedStudentId: string 
     setCorrectionFileName(e.correctionFileName);
     setCorrectionFileUrl(e.correctionFileUrl);
     setCorrectionStoragePath(e.correctionStoragePath);
+    setCorrectionFileSizeBytes(e.correctionFileSizeBytes);
     setDraftEssayId(e.id);
     setIsPublished(e.isPublished);
     setNotifyByEmail(true);
@@ -302,31 +306,45 @@ export function EssaysModule({ selectedStudentId }: { selectedStudentId: string 
     setDrawerOpen(true);
   };
 
-  const handleImageUpload = async (file: File | null, target: 'essay' | 'correction') => {
-    if (!file) return;
-    setUploadError(null);
+  const processSingleUpload = async (file: File, target: 'essay' | 'correction') => {
     const sid = selectedStudentId !== 'all' ? selectedStudentId : studentId || 'student';
     const targetEssayId = editingId ?? draftEssayId;
-    setIsUploadingAsset(true);
-    try {
-      const res = await uploadEssayAsset(
-        sid,
-        targetEssayId,
-        file,
-        target === 'essay' ? 'sheet' : 'correction'
-      );
+    const isPdf =
+      target === 'correction' &&
+      (file.type.toLowerCase() === 'application/pdf' || /\.pdf$/i.test(file.name));
+
+    if (isPdf) {
+      const res = await uploadEssayAsset(sid, targetEssayId, file, 'correction');
       if (res.error || !res.url) {
-        setUploadError(res.error || 'Falha ao enviar arquivo.');
+        const msg = res.error || 'Falha ao anexar PDF de correção.';
+        setUploadError(msg);
+        notify(msg, 'error');
         return;
       }
+      if (correctionStoragePath) {
+        void deleteEssayAsset(correctionStoragePath);
+      }
+      setCorrectionFileName(file.name);
+      setCorrectionFileUrl(res.url);
+      setCorrectionStoragePath(res.storagePath);
+      setCorrectionFileSizeBytes(file.size);
+      return;
+    }
+
+    try {
+      const compressed = await compressEssayImage(file);
+
       if (target === 'essay') {
         setEssayImages((prev) => [
           ...prev,
           {
             id: `up-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
             label: file.name,
-            dataUrl: res.url,
-            storagePath: res.storagePath,
+            dataUrl: compressed.dataUrl,
+            sizeBytes: compressed.compressedBytes,
+            width: compressed.width,
+            height: compressed.height,
+            mimeType: compressed.mimeType,
           },
         ]);
       } else {
@@ -334,20 +352,34 @@ export function EssaysModule({ selectedStudentId }: { selectedStudentId: string 
           void deleteEssayAsset(correctionStoragePath);
         }
         setCorrectionFileName(file.name);
-        setCorrectionFileUrl(res.url);
-        setCorrectionStoragePath(res.storagePath);
+        setCorrectionFileUrl(compressed.dataUrl);
+        setCorrectionStoragePath(undefined);
+        setCorrectionFileSizeBytes(compressed.compressedBytes);
       }
-    } finally {
-      setIsUploadingAsset(false);
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Formato não suportado. Envie uma imagem em JPG, PNG ou WebP.';
+      setUploadError(msg);
+      notify(msg, 'error');
     }
   };
 
-  const handleDropFiles = (files: FileList | null, target: 'essay' | 'correction') => {
+  const handleDropFiles = async (files: FileList | null, target: 'essay' | 'correction') => {
     if (!files || files.length === 0) return;
-    if (target === 'essay') {
-      Array.from(files).forEach((f) => void handleImageUpload(f, 'essay'));
-    } else {
-      void handleImageUpload(files[0], 'correction');
+    setUploadError(null);
+    setIsUploadingAsset(true);
+    try {
+      if (target === 'essay') {
+        for (const f of Array.from(files)) {
+          await processSingleUpload(f, 'essay');
+        }
+      } else {
+        await processSingleUpload(files[0], 'correction');
+      }
+    } finally {
+      setIsUploadingAsset(false);
     }
   };
 
@@ -403,6 +435,7 @@ export function EssaysModule({ selectedStudentId }: { selectedStudentId: string 
       correctionFileName,
       correctionFileUrl,
       correctionStoragePath,
+      correctionFileSizeBytes,
       isPublished,
     });
     notify(
@@ -1271,7 +1304,7 @@ export function EssaysModule({ selectedStudentId }: { selectedStudentId: string 
               onDrop={(e) => {
                 e.preventDefault();
                 setIsDraggingEssay(false);
-                handleDropFiles(e.dataTransfer.files, 'essay');
+                void handleDropFiles(e.dataTransfer.files, 'essay');
               }}
               className={`flex flex-col items-center justify-center text-center p-5 rounded-2xl border-2 border-dashed color-transition cursor-pointer ${
                 isDraggingEssay
@@ -1279,22 +1312,29 @@ export function EssaysModule({ selectedStudentId }: { selectedStudentId: string 
                   : 'border-slate-300 dark:border-white/[0.12] bg-slate-50/60 dark:bg-[#1B2436]/50 hover:border-[#241EA8] dark:hover:border-[#3B49DF]'
               }`}
             >
-              <ImageIcon className="w-6 h-6 text-[#241EA8] dark:text-[#818CF8] mb-1.5" />
+              {isUploadingAsset ? (
+                <Loader2 className="w-6 h-6 text-[#241EA8] dark:text-[#818CF8] mb-1.5 animate-spin" />
+              ) : (
+                <ImageIcon className="w-6 h-6 text-[#241EA8] dark:text-[#818CF8] mb-1.5" />
+              )}
               <span className="text-xs font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
                 {isUploadingAsset
-                  ? 'Enviando arquivo para o armazenamento...'
+                  ? 'Otimizando imagem...'
                   : 'Arraste a foto da redação ou clique para enviar'}
               </span>
               <span className="text-[11px] text-slate-500 dark:text-[#94A3B8] mt-0.5">
-                PNG, JPG ou WEBP (até 5 MB · compatível com câmera/galeria do celular)
+                JPG, PNG ou WebP · compressão automática preservando a nitidez da escrita
               </span>
               <input
                 type="file"
-                accept="image/*"
+                accept="image/jpeg,image/png,image/webp,image/*"
                 multiple
                 disabled={isUploadingAsset}
                 className="sr-only"
-                onChange={(e) => handleDropFiles(e.target.files, 'essay')}
+                onChange={(e) => {
+                  void handleDropFiles(e.target.files, 'essay');
+                  e.target.value = '';
+                }}
               />
             </label>
 
@@ -1308,13 +1348,18 @@ export function EssaysModule({ selectedStudentId }: { selectedStudentId: string 
                     <button
                       type="button"
                       onClick={() => setLightboxImage({ label: img.label, dataUrl: img.dataUrl })}
-                      className="block w-full aspect-[4/3] cursor-pointer"
+                      title="Ampliar foto para conferir nitidez"
+                      className="relative block w-full aspect-[4/3] cursor-pointer"
                     >
                       <img
                         src={img.dataUrl}
                         alt={img.label}
                         className="w-full h-full object-cover"
                       />
+                      <span className="absolute bottom-1.5 left-1.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-slate-950/70 text-[10px] font-medium text-white opacity-90 group-hover:opacity-100 transition-opacity duration-200">
+                        <ZoomIn className="w-3 h-3" />
+                        Conferir
+                      </span>
                     </button>
                     <button
                       type="button"
@@ -1327,8 +1372,13 @@ export function EssaysModule({ selectedStudentId }: { selectedStudentId: string 
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
-                    <div className="px-2 py-1 text-[10px] truncate text-slate-600 dark:text-slate-300 bg-white/90 dark:bg-[#111827]/90">
-                      {img.label}
+                    <div className="px-2 py-1 flex items-center justify-between gap-1.5 text-[10px] text-slate-600 dark:text-slate-300 bg-white/95 dark:bg-[#111827]/95">
+                      <span className="truncate">{img.label}</span>
+                      {img.sizeBytes ? (
+                        <span className="shrink-0 font-semibold text-slate-500 dark:text-slate-400">
+                          {formatFileSizeKb(img.sizeBytes)}
+                        </span>
+                      ) : null}
                     </div>
                   </div>
                 ))}
@@ -1344,7 +1394,7 @@ export function EssaysModule({ selectedStudentId }: { selectedStudentId: string 
               onDrop={(e) => {
                 e.preventDefault();
                 setIsDraggingCorrection(false);
-                handleDropFiles(e.dataTransfer.files, 'correction');
+                void handleDropFiles(e.dataTransfer.files, 'correction');
               }}
               className={`flex items-center justify-between gap-3 px-4 py-3 rounded-xl border border-dashed cursor-pointer color-transition ${
                 isDraggingCorrection
@@ -1353,12 +1403,48 @@ export function EssaysModule({ selectedStudentId }: { selectedStudentId: string 
               }`}
             >
               <div className="flex items-center gap-2.5 min-w-0">
-                <FileText className="w-4 h-4 text-slate-500 shrink-0" />
-                <span className="text-xs text-slate-700 dark:text-slate-300 truncate">
-                  {correctionFileName
-                    ? `Arquivo anexado: ${correctionFileName}`
-                    : 'Anexar folha corrigida / espelho em PDF ou imagem (opcional)'}
-                </span>
+                {correctionFileUrl &&
+                (correctionFileUrl.startsWith('data:image/') ||
+                  /\.(jpg|jpeg|png|webp)(\?|$)/i.test(correctionFileName || '')) ? (
+                  <button
+                    type="button"
+                    onClick={(ev) => {
+                      ev.preventDefault();
+                      ev.stopPropagation();
+                      setLightboxImage({
+                        label: correctionFileName || 'Folha corrigida',
+                        dataUrl: correctionFileUrl,
+                      });
+                    }}
+                    title="Ampliar foto corrigida para conferir nitidez"
+                    className="w-10 h-10 rounded-lg overflow-hidden border border-slate-200 dark:border-white/[0.1] shrink-0 cursor-pointer"
+                  >
+                    <img
+                      src={correctionFileUrl}
+                      alt={correctionFileName || 'Folha corrigida'}
+                      className="w-full h-full object-cover"
+                    />
+                  </button>
+                ) : isUploadingAsset ? (
+                  <Loader2 className="w-4 h-4 text-[#241EA8] dark:text-[#818CF8] shrink-0 animate-spin" />
+                ) : (
+                  <FileText className="w-4 h-4 text-slate-500 shrink-0" />
+                )}
+                <div className="min-w-0">
+                  <span className="block text-xs text-slate-700 dark:text-slate-300 truncate">
+                    {isUploadingAsset
+                      ? 'Otimizando imagem...'
+                      : correctionFileName
+                        ? `Folha corrigida: ${correctionFileName}`
+                        : 'Anexar folha corrigida / espelho em imagem ou PDF (opcional)'}
+                  </span>
+                  {correctionFileName && correctionFileSizeBytes ? (
+                    <span className="block text-[10px] text-slate-500 dark:text-slate-400">
+                      Otimizado · {formatFileSizeKb(correctionFileSizeBytes)}
+                      {correctionFileUrl?.startsWith('data:image/') ? ' · clique na miniatura para ampliar' : ''}
+                    </span>
+                  ) : null}
+                </div>
               </div>
               {correctionFileName ? (
                 <button
@@ -1369,6 +1455,7 @@ export function EssaysModule({ selectedStudentId }: { selectedStudentId: string 
                     setCorrectionFileName(undefined);
                     setCorrectionFileUrl(undefined);
                     setCorrectionStoragePath(undefined);
+                    setCorrectionFileSizeBytes(undefined);
                   }}
                   className="text-xs font-semibold text-red-600 dark:text-red-400 shrink-0 cursor-pointer"
                 >
@@ -1381,9 +1468,13 @@ export function EssaysModule({ selectedStudentId }: { selectedStudentId: string 
               )}
               <input
                 type="file"
-                accept="image/*,application/pdf"
+                accept="image/jpeg,image/png,image/webp,image/*,application/pdf"
+                disabled={isUploadingAsset}
                 className="sr-only"
-                onChange={(e) => handleDropFiles(e.target.files, 'correction')}
+                onChange={(e) => {
+                  void handleDropFiles(e.target.files, 'correction');
+                  e.target.value = '';
+                }}
               />
             </label>
 

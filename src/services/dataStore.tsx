@@ -22,6 +22,7 @@ import {
   createStudentAuthAccount,
   db,
   deleteEssayAsset,
+  deleteEssayWithImagesFromFirestore,
   isFirebaseConfigured,
   isOfficialAdminEmail,
   isValidEmailAddress,
@@ -29,6 +30,8 @@ import {
   normalizeEmail,
   removeFirestoreDoc,
   resolveStudentAuthEmail,
+  saveEssayWithImagesToFirestore,
+  syncEssayImagesPublishState,
   translateFirebaseError,
   upsertFirestoreDoc,
   upsertFirestoreDocStrict,
@@ -923,13 +926,16 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
       }
     }
 
-    // Limpa eventuais anexos do Firebase Storage vinculados às redações do aluno
+    // Limpa eventuais anexos do Firebase Storage e subcoleções de fotos vinculadas às redações do aluno
     const studentEssays = state.essays.filter((e) => e.studentId === id);
     for (const essay of studentEssays) {
       for (const img of essay.essayImages) {
         if (img.storagePath) void deleteEssayAsset(img.storagePath);
       }
       if (essay.correctionStoragePath) void deleteEssayAsset(essay.correctionStoragePath);
+      if (!isDemoMode) {
+        void deleteEssayWithImagesFromFirestore(essay.id);
+      }
     }
 
     setState((prev) => {
@@ -1203,10 +1209,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     const record: Essay = { ...item, id: essayId, totalScore };
 
     if (!isDemoMode) {
-      void upsertFirestoreDoc(FIRESTORE_COLLECTIONS.essays, essayId, {
-        ...record,
-        published: Boolean(record.isPublished),
-      });
+      void saveEssayWithImagesToFirestore(record);
     }
 
     setState((prev) => {
@@ -1244,10 +1247,10 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
       if (target && !isDemoMode) {
         const nextPub = !target.isPublished;
         void upsertFirestoreDoc(FIRESTORE_COLLECTIONS.essays, id, {
-          ...target,
           isPublished: nextPub,
           published: nextPub,
         });
+        void syncEssayImagesPublishState(id, nextPub);
       }
       return {
         ...prev,
@@ -1272,7 +1275,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
       if (target.correctionStoragePath) void deleteEssayAsset(target.correctionStoragePath);
     }
     if (!isDemoMode) {
-      void removeFirestoreDoc(FIRESTORE_COLLECTIONS.essays, id);
+      void deleteEssayWithImagesFromFirestore(id);
     }
     setState((prev) => ({
       ...prev,

@@ -27,7 +27,7 @@ import {
   uploadBytes,
   type FirebaseStorage,
 } from 'firebase/storage';
-import type { PortalState } from '../types/academic';
+import type { Essay, PortalState } from '../types/academic';
 import {
   DEFAULT_ADMIN_EMAIL,
   isOfficialAdminEmail,
@@ -36,6 +36,7 @@ import {
   resolveStudentAuthEmail,
   translateFirebaseError,
 } from '../utils/authHelpers';
+import { shouldUseSubcollectionForEssayImages } from '../utils/imageCompressor';
 
 export {
   isOfficialAdminEmail,
@@ -334,6 +335,202 @@ export async function removeFirestoreDoc(
   }
 }
 
+interface SubcollectionEssayImageDoc {
+  id: string;
+  label: string;
+  dataUrl: string;
+  storagePath?: string;
+  sizeBytes?: number;
+  width?: number;
+  height?: number;
+  mimeType?: string;
+  order: number;
+  studentId: string;
+  published: boolean;
+}
+
+/**
+ * Salva uma redação no Cloud Firestore garantindo que nenhum documento ultrapasse 1 MB:
+ * - Até 2 fotos (dentro do limite seguro): salva inline no documento `essays/{essayId}`.
+ * - Mais de 2 fotos (ou volume combinado acima de 820 KB): salva cada imagem em um documento
+ *   próprio na subcoleção `essays/{essayId}/images/{imageId}` e mantém o documento principal leve.
+ */
+export async function saveEssayWithImagesToFirestore(essay: Essay): Promise<void> {
+  if (!isFirebaseConfigured || !db || !essay.id) return;
+
+  try {
+    const published = Boolean(essay.isPublished);
+    const useSubcollection = shouldUseSubcollectionForEssayImages(
+      essay.essayImages,
+      essay.correctionFileUrl
+    );
+    const imagesColRef = collection(db, FIRESTORE_COLLECTIONS.essays, essay.id, 'images');
+
+    if (useSubcollection) {
+      const existingSnap = await getDocs(imagesColRef);
+      const nextIds = new Set(essay.essayImages.map((img) => img.id));
+
+      await Promise.all([
+        ...essay.essayImages.map((img, index) => {
+          const imgPayload = stripUndefined({
+            id: img.id,
+            label: img.label,
+            dataUrl: img.dataUrl,
+            storagePath: img.storagePath,
+            sizeBytes: img.sizeBytes,
+            width: img.width,
+            height: img.height,
+            mimeType: img.mimeType,
+            order: index,
+            studentId: essay.studentId,
+            published,
+          });
+          return setDoc(doc(imagesColRef, img.id), imgPayload);
+        }),
+        ...existingSnap.docs
+          .filter((d) => !nextIds.has(d.id))
+          .map((d) => deleteDoc(d.ref)),
+      ]);
+
+      const mainDocPayload = stripUndefined({
+        ...essay,
+        essayImages: [],
+        imagesInSubcollection: true,
+        published,
+      });
+      await setDoc(doc(db, FIRESTORE_COLLECTIONS.essays, essay.id), mainDocPayload, {
+        merge: true,
+      });
+    } else {
+      const sanitizedImages = essay.essayImages.map((img) =>
+        stripUndefined(img as unknown as Record<string, unknown>)
+      );
+      const mainDocPayload = stripUndefined({
+        ...essay,
+        essayImages: sanitizedImages,
+        imagesInSubcollection: false,
+        published,
+      });
+      await setDoc(doc(db, FIRESTORE_COLLECTIONS.essays, essay.id), mainDocPayload, {
+        merge: true,
+      });
+
+      // Remove eventuais documentos antigos na subcoleção caso a redação tenha voltado para <= 2 fotos
+      try {
+        const staleSnap = await getDocs(imagesColRef);
+        if (!staleSnap.empty) {
+          await Promise.all(staleSnap.docs.map((d) => deleteDoc(d.ref)));
+        }
+      } catch {
+        // Sem subcoleção anterior
+      }
+    }
+  } catch (err) {
+    console.error(`[Firestore] Falha ao salvar redação ${essay.id} com imagens:`, err);
+  }
+}
+
+/**
+ * Sincroniza o status `published` na subcoleção `essays/{essayId}/images` ao publicar/ocultar.
+ */
+export async function syncEssayImagesPublishState(
+  essayId: string,
+  published: boolean
+): Promise<void> {
+  if (!isFirebaseConfigured || !db || !essayId) return;
+  try {
+    const imagesColRef = collection(db, FIRESTORE_COLLECTIONS.essays, essayId, 'images');
+    const snap = await getDocs(imagesColRef);
+    if (snap.empty) return;
+    await Promise.all(
+      snap.docs.map((d) => setDoc(d.ref, { published }, { merge: true }))
+    );
+  } catch (err) {
+    console.error(`[Firestore] Falha ao sincronizar publicação das fotos de ${essayId}:`, err);
+  }
+}
+
+/**
+ * Remove a redação e todos os documentos da subcoleção `essays/{essayId}/images`.
+ */
+export async function deleteEssayWithImagesFromFirestore(essayId: string): Promise<void> {
+  if (!isFirebaseConfigured || !db || !essayId) return;
+  try {
+    const imagesColRef = collection(db, FIRESTORE_COLLECTIONS.essays, essayId, 'images');
+    try {
+      const snap = await getDocs(imagesColRef);
+      if (!snap.empty) {
+        await Promise.all(snap.docs.map((d) => deleteDoc(d.ref)));
+      }
+    } catch {
+      // Sem documentos na subcoleção
+    }
+    await deleteDoc(doc(db, FIRESTORE_COLLECTIONS.essays, essayId));
+  } catch (err) {
+    console.error(`[Firestore] Falha ao excluir redação ${essayId}:`, err);
+  }
+}
+
+/**
+ * Reidrata transparentemente fotos armazenadas na subcoleção `essays/{essayId}/images`
+ * quando uma redação possui mais de 2 fotos.
+ */
+async function hydrateEssayImagesFromSubcollections(
+  essays: Essay[],
+  role: 'admin' | 'student',
+  studentUid?: string
+): Promise<Essay[]> {
+  if (!db || essays.length === 0) return essays;
+  const firestore = db;
+
+  return Promise.all(
+    essays.map(async (essay) => {
+      if (!essay.imagesInSubcollection) {
+        return {
+          ...essay,
+          essayImages: Array.isArray(essay.essayImages) ? essay.essayImages : [],
+        };
+      }
+      try {
+        const imagesColRef = collection(firestore, FIRESTORE_COLLECTIONS.essays, essay.id, 'images');
+        const q =
+          role === 'student' && studentUid
+            ? query(
+                imagesColRef,
+                where('studentId', '==', studentUid),
+                where('published', '==', true)
+              )
+            : imagesColRef;
+        const snap = await getDocs(q);
+        const hydrated = snap.docs
+          .map((d) => ({ ...(d.data() as SubcollectionEssayImageDoc), id: d.id }))
+          .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+          .map((docData) => ({
+            id: docData.id,
+            label: docData.label,
+            dataUrl: docData.dataUrl,
+            storagePath: docData.storagePath,
+            sizeBytes: docData.sizeBytes,
+            width: docData.width,
+            height: docData.height,
+            mimeType: docData.mimeType,
+          }));
+
+        return {
+          ...essay,
+          essayImages: hydrated,
+        };
+      } catch (err) {
+        console.error(`[Firestore] Falha ao carregar subcoleção de fotos de ${essay.id}:`, err);
+        return {
+          ...essay,
+          essayImages: Array.isArray(essay.essayImages) ? essay.essayImages : [],
+        };
+      }
+    })
+  );
+}
+
 async function fetchCollectionDocs<T>(
   collectionName: FirestoreCollectionName,
   studentScopeUid?: string,
@@ -420,11 +617,13 @@ export async function loadPortalStateFromFirestore(
         };
       });
 
+      const hydratedEssays = await hydrateEssayImagesFromSubcollections(essays, 'admin');
+
       return {
         students: normalizedStudents,
         subjects: subjects.length > 0 ? subjects : fallbackState?.subjects,
         assessments,
-        essays,
+        essays: hydratedEssays,
         questions,
         attendance,
         readings,
@@ -578,11 +777,17 @@ export async function loadPortalStateFromFirestore(
       noticesMap.set(n.id, n);
     }
 
+    const hydratedEssays = await hydrateEssayImagesFromSubcollections(
+      essays,
+      'student',
+      studentUid
+    );
+
     return {
       students,
       subjects: subjects.length > 0 ? subjects : fallbackState?.subjects,
       assessments,
-      essays,
+      essays: hydratedEssays,
       questions,
       attendance,
       readings,

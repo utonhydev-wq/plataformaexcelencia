@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { X, ZoomIn, ZoomOut } from 'lucide-react';
 import { useAnimatedPresence } from '../../utils/motionConfig';
 
@@ -20,20 +21,24 @@ export function ImageLightbox({
     if (!image) return;
     setZoom(1);
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        onClose();
+      }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [image, onClose]);
 
   if (!shouldRender || !activeImage) return null;
 
-  return (
+  const lightboxContent = (
     <div
       role="dialog"
       aria-modal="true"
       aria-label={`Visualização ampliada: ${activeImage.label}`}
-      className={`fixed inset-0 z-[60] bg-black/90 flex flex-col px-4 sm:px-6 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] backdrop-fade ${
+      className={`fixed inset-0 z-[80] bg-black/90 flex flex-col px-4 sm:px-6 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] backdrop-fade ${
         isEntering ? 'opacity-100' : 'opacity-0 pointer-events-none'
       }`}
     >
@@ -86,4 +91,8 @@ export function ImageLightbox({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined'
+    ? createPortal(lightboxContent, document.body)
+    : lightboxContent;
 }

@@ -202,10 +202,21 @@ export interface Essay {
     c4: string;
     c5: string;
   };
-  essayImages: { id: string; label: string; dataUrl: string; storagePath?: string }[];
+  essayImages: {
+    id: string;
+    label: string;
+    dataUrl: string;
+    storagePath?: string;
+    sizeBytes?: number;
+    width?: number;
+    height?: number;
+    mimeType?: string;
+  }[];
+  imagesInSubcollection?: boolean;
   correctionFileUrl?: string;
   correctionFileName?: string;
   correctionStoragePath?: string;
+  correctionFileSizeBytes?: number;
   isPublished: boolean;
 }
 

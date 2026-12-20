@@ -111,6 +111,16 @@ service cloud.firestore {
       allow read: if isAdmin() || canStudentReadOwnPublished(resource.data);
       allow create, update: if isAdmin() && isValidId(essayId) && isValidPublishedDoc(request.resource.data);
       allow delete: if isAdmin() && isValidId(essayId);
+
+      // Subcoleção para redações com mais de 2 fotos (mantém cada documento bem abaixo de 1 MB)
+      match /images/{imageId} {
+        allow read: if isAdmin() || canStudentReadOwnPublished(resource.data);
+        allow create, update: if isAdmin()
+          && isValidId(essayId)
+          && isValidId(imageId)
+          && isValidPublishedDoc(request.resource.data);
+        allow delete: if isAdmin() && isValidId(essayId) && isValidId(imageId);
+      }
     }
 
     match /assessments/{assessmentId} {
