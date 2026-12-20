@@ -15,7 +15,8 @@ export function ImageLightbox({
   if (image) lastImageRef.current = image;
   const activeImage = image ?? lastImageRef.current;
 
-  const { shouldRender, isEntering } = useAnimatedPresence(Boolean(image), 190);
+  const isOpen = Boolean(image);
+  const { shouldRender, isEntering } = useAnimatedPresence(isOpen, 120);
 
   useEffect(() => {
     if (!image) return;
@@ -33,13 +34,16 @@ export function ImageLightbox({
 
   if (!shouldRender || !activeImage) return null;
 
+  const lightboxState = isOpen ? (isEntering ? 'open' : 'entering') : 'closing';
+
   const lightboxContent = (
     <div
       role="dialog"
       aria-modal="true"
       aria-label={`Visualização ampliada: ${activeImage.label}`}
-      className={`fixed inset-0 z-[80] bg-black/90 flex flex-col px-4 sm:px-6 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] backdrop-fade ${
-        isEntering ? 'opacity-100' : 'opacity-0 pointer-events-none'
+      data-state={lightboxState}
+      className={`fixed inset-0 z-[80] bg-black/90 flex flex-col px-4 sm:px-6 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] lightbox-fade ${
+        isOpen ? 'pointer-events-auto' : 'pointer-events-none'
       }`}
     >
       <div className="flex items-center justify-between gap-4 pb-3 text-white">

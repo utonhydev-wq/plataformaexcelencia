@@ -32,7 +32,7 @@ import {
 } from 'lucide-react';
 import { usePortal } from '../../services/dataStore';
 import type { AdminModuleId } from '../../types/academic';
-import { useAnimatedPresence } from '../../utils/motionConfig';
+import { MODAL_EXIT_MOBILE_MS, useAnimatedPresence } from '../../utils/motionConfig';
 import { BrandLogo } from '../common/BrandMark';
 import { PwaInstallButton } from '../common/PwaInstall';
 import { ThemeToggleButton } from '../common/ThemeToggle';
@@ -141,7 +141,12 @@ export function AdminWorkspace({
   const [activeModule, setActiveModule] = useState<AdminModuleId>('overview');
   const [selectedStudentId, setSelectedStudentId] = useState<string>('all');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const mobileDrawer = useAnimatedPresence(mobileMenuOpen, 220);
+  const mobileDrawer = useAnimatedPresence(mobileMenuOpen, MODAL_EXIT_MOBILE_MS);
+  const mobileDrawerState = mobileMenuOpen
+    ? mobileDrawer.isEntering
+      ? 'open'
+      : 'entering'
+    : 'closing';
   // Apenas o grupo ativo fica aberto por padrão
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
     principal: true,
@@ -249,17 +254,26 @@ export function AdminWorkspace({
 
       {/* Drawer Mobile / Tablet (< 1024px) */}
       {mobileDrawer.shouldRender && (
-        <div className="fixed inset-0 z-40 lg:hidden flex no-print" role="dialog" aria-modal="true" aria-label="Menu de navegação">
+        <div
+          className={`fixed inset-0 z-40 lg:hidden flex no-print ${
+            mobileMenuOpen ? 'pointer-events-auto' : 'pointer-events-none'
+          }`}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Menu de navegação"
+        >
           <div
+            data-state={mobileDrawerState}
             className={`fixed inset-0 bg-slate-950/75 backdrop-fade ${
-              mobileDrawer.isEntering ? 'opacity-100' : 'opacity-0 pointer-events-none'
+              mobileMenuOpen ? 'pointer-events-auto' : 'pointer-events-none'
             }`}
             onClick={() => setMobileMenuOpen(false)}
             aria-hidden="true"
           />
           <aside
-            className={`relative w-[272px] max-w-[85vw] bg-white dark:bg-[#111827] border-r border-slate-200/80 dark:border-white/[0.08] flex flex-col h-[100dvh] pt-[env(safe-area-inset-top)] shadow-2xl z-10 drawer-panel ${
-              mobileDrawer.isEntering ? 'translate-x-0 opacity-100' : '-translate-x-full opacity-95'
+            data-state={mobileDrawerState}
+            className={`relative w-[272px] max-w-[85vw] bg-white dark:bg-[#111827] border-r border-slate-200/80 dark:border-white/[0.08] flex flex-col h-[100dvh] pt-[env(safe-area-inset-top)] shadow-2xl z-10 nav-drawer-panel ${
+              mobileMenuOpen ? 'pointer-events-auto' : 'pointer-events-none'
             }`}
           >
             <div className="h-16 px-4 border-b border-slate-200/80 dark:border-white/[0.08] flex items-center justify-between gap-2 shrink-0">

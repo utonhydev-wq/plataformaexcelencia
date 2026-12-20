@@ -23,7 +23,7 @@ import {
   readPwaDismissedAt,
   savePwaDismissedNow,
 } from '../../utils/pwaHelpers';
-import { useAnimatedPresence } from '../../utils/motionConfig';
+import { getModalExitDurationMs, useAnimatedPresence } from '../../utils/motionConfig';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -272,25 +272,34 @@ export function PwaInstallBanner() {
 
 function PwaInstallGuideModal() {
   const { guideOpen, isIOS, closeGuide } = usePwaInstall();
-  const { shouldRender, isEntering } = useAnimatedPresence(guideOpen, 200);
+  const { shouldRender, isEntering } = useAnimatedPresence(guideOpen, getModalExitDurationMs);
 
   if (!shouldRender) return null;
+
+  const modalState = guideOpen ? (isEntering ? 'open' : 'entering') : 'closing';
 
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="pwa-install-guide-title"
-      className={`fixed inset-0 z-[60] bg-slate-950/75 flex items-end sm:items-center justify-center p-4 pb-[max(1rem,env(safe-area-inset-bottom))] no-print backdrop-fade ${
-        isEntering ? 'opacity-100' : 'opacity-0 pointer-events-none'
+      className={`fixed inset-0 z-[60] flex items-end sm:items-center justify-center p-4 pb-[max(1rem,env(safe-area-inset-bottom))] no-print ${
+        guideOpen ? 'pointer-events-auto' : 'pointer-events-none'
       }`}
-      onClick={closeGuide}
     >
       <div
-        className={`w-full max-w-md max-h-[90dvh] overflow-y-auto overflow-x-hidden overscroll-contain modal-scroll rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-white/[0.1] shadow-2xl modal-panel ${
-          isEntering ? 'opacity-100 scale-100 translate-y-0' : 'opacity-0 scale-[0.97] translate-y-2'
+        data-state={modalState}
+        className={`fixed inset-0 bg-slate-950/75 backdrop-fade ${
+          guideOpen ? 'pointer-events-auto' : 'pointer-events-none'
         }`}
-        onClick={(e) => e.stopPropagation()}
+        onClick={closeGuide}
+        aria-hidden="true"
+      />
+      <div
+        data-state={modalState}
+        className={`relative z-10 w-full max-w-md max-h-[90dvh] overflow-y-auto overflow-x-hidden overscroll-contain modal-scroll rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-white/[0.1] shadow-2xl modal-sheet-panel ${
+          guideOpen ? 'pointer-events-auto' : 'pointer-events-none'
+        }`}
       >
         <div className="px-5 py-4 border-b border-slate-200 dark:border-white/[0.08] flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">

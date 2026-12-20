@@ -4,10 +4,15 @@ import {
   CHART_ANIMATION_DURATION_MS,
   CHART_ANIMATION_EASING,
   CHART_TOOLTIP_WRAPPER_STYLE,
+  MODAL_EXIT_DESKTOP_MS,
+  MODAL_EXIT_MOBILE_MS,
+  MODAL_OPEN_MS,
   PREMIUM_EASE,
+  SHEET_EXIT_EASE,
   computeMasteryScaleX,
   computeProgressScaleX,
   computeStaggerDelayMs,
+  getModalExitDurationMs,
   prefersReducedMotion,
 } from './motionConfig';
 
@@ -47,4 +52,15 @@ test('computeStaggerDelayMs generates 40ms increments for initial KPI card stagg
 
 test('prefersReducedMotion safely returns false outside browser runtime', () => {
   assert.equal(prefersReducedMotion(), false);
+});
+
+test('getModalExitDurationMs matches exact mobile 160ms and desktop 120ms CSS transitions', () => {
+  assert.equal(SHEET_EXIT_EASE, 'cubic-bezier(0.32, 0.72, 0, 1)');
+  assert.equal(MODAL_OPEN_MS, 160);
+  assert.equal(MODAL_EXIT_MOBILE_MS, 160);
+  assert.equal(MODAL_EXIT_DESKTOP_MS, 120);
+  assert.equal(getModalExitDurationMs(390), 160);
+  assert.equal(getModalExitDurationMs(639), 160);
+  assert.equal(getModalExitDurationMs(640), 120);
+  assert.equal(getModalExitDurationMs(1280), 120);
 });
