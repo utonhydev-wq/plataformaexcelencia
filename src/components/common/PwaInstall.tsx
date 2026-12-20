@@ -217,11 +217,11 @@ export function PwaInstallBanner() {
       <div className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-white/[0.12] shadow-2xl shadow-slate-900/15 dark:shadow-black/50 p-3.5 sm:p-4">
         <div className="flex items-start gap-3.5">
           <img
-            src="/icon-192.png"
+            src="/icon-192.png?v=2"
             alt="Ícone Plataforma Excelência"
             width={44}
             height={44}
-            className="w-11 h-11 rounded-xl shrink-0 border border-slate-200/80 dark:border-white/10"
+            className="w-11 h-11 rounded-xl shrink-0 shadow-sm"
           />
           <div className="flex-1 min-w-0">
             <div className="flex items-start justify-between gap-2">
@@ -284,11 +284,11 @@ function PwaInstallGuideModal() {
         <div className="px-5 py-4 border-b border-slate-200 dark:border-white/[0.08] flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <img
-              src="/icon-192.png"
+              src="/icon-192.png?v=2"
               alt="Ícone Plataforma Excelência"
               width={36}
               height={36}
-              className="w-9 h-9 rounded-lg shrink-0 border border-slate-200/80 dark:border-white/10"
+              className="w-9 h-9 rounded-lg shrink-0 shadow-sm"
             />
             <div className="min-w-0">
               <h2

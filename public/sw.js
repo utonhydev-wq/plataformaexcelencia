@@ -1,11 +1,13 @@
-const CACHE_NAME = 'plataforma-excelencia-pwa-v1';
+const CACHE_NAME = 'plataforma-excelencia-pwa-v2';
 const APP_SHELL_ASSETS = [
   '/',
   '/manifest.webmanifest',
-  '/icon.svg',
-  '/icon-192.png',
-  '/icon-512.png',
-  '/icon-maskable-512.png',
+  '/icon.svg?v=2',
+  '/icon-192.png?v=2',
+  '/icon-512.png?v=2',
+  '/icon-maskable-192.png?v=2',
+  '/icon-maskable-512.png?v=2',
+  '/apple-touch-icon.png?v=2',
 ];
 
 self.addEventListener('install', (event) => {

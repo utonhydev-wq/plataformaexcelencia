@@ -5,7 +5,7 @@
       "destination": "/api/$1"
     },
     {
-      "source": "/((?!api/|assets/|manifest\\.webmanifest$|sw\\.js$|icon-.*\\.png$|logo-.*\\.png$|favicon\\.ico$).*)",
+      "source": "/((?!api/|assets/|manifest\\.webmanifest$|sw\\.js$|icon\\.svg$|apple-touch-icon\\.png$|icon-.*\\.png$|logo-.*\\.png$|favicon\\.ico$).*)",
       "destination": "/index.html"
     }
   ]
