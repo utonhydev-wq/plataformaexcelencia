@@ -140,7 +140,9 @@ export interface PortalContextValue {
   addAssessment: (item: Omit<Assessment, 'id'>) => void;
   toggleAssessmentPublish: (id: string) => void;
   deleteAssessment: (id: string) => void;
-  addOrUpdateEssay: (item: Omit<Essay, 'id' | 'totalScore'> & { id?: string }) => void;
+  addOrUpdateEssay: (
+    item: Omit<Essay, 'id' | 'totalScore'> & { id?: string }
+  ) => Promise<{ ok: boolean; error?: string }>;
   toggleEssayPublish: (id: string) => void;
   deleteEssay: (id: string) => void;
   addQuestionLog: (item: Omit<QuestionLog, 'id'>) => void;
@@ -1202,14 +1204,17 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     }));
   };
 
-  const addOrUpdateEssay: PortalContextValue['addOrUpdateEssay'] = (item) => {
-    if (!isAdminSession()) return;
+  const addOrUpdateEssay: PortalContextValue['addOrUpdateEssay'] = async (item) => {
+    if (!isAdminSession()) return { ok: false, error: 'Acesso restrito ao professor administrador.' };
     const totalScore = calculateEssayTotalScore(item);
     const essayId = item.id ?? uid('es');
     const record: Essay = { ...item, id: essayId, totalScore };
 
     if (!isDemoMode) {
-      void saveEssayWithImagesToFirestore(record);
+      const saveRes = await saveEssayWithImagesToFirestore(record);
+      if (!saveRes.ok) {
+        return saveRes;
+      }
     }
 
     setState((prev) => {
@@ -1238,6 +1243,8 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
         }),
       };
     });
+
+    return { ok: true };
   };
 
   const toggleEssayPublish = (id: string) => {

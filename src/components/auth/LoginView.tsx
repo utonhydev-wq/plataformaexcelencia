@@ -259,7 +259,7 @@ export function LoginView({
       {/* Modal leve de Contas de Teste (somente ao clicar no link discreto do rodapé) */}
       {testModal.shouldRender && (
         <div
-          className={`fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-950/70 backdrop-fade ${
+          className={`fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-950/75 backdrop-fade ${
             testModal.isEntering ? 'opacity-100' : 'opacity-0 pointer-events-none'
           }`}
           role="dialog"
@@ -269,7 +269,7 @@ export function LoginView({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className={`w-full max-w-md max-h-[90dvh] overflow-y-auto overflow-x-hidden rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-white/[0.08] p-6 shadow-2xl space-y-4 modal-panel ${
+            className={`w-full max-w-md max-h-[90dvh] overflow-y-auto overflow-x-hidden overscroll-contain modal-scroll rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-white/[0.08] p-6 shadow-2xl space-y-4 modal-panel ${
               testModal.isEntering
                 ? 'opacity-100 scale-100 translate-y-0'
                 : 'opacity-0 scale-[0.97] translate-y-2'

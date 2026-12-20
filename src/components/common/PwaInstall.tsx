@@ -238,7 +238,7 @@ export function PwaInstallBanner() {
                 type="button"
                 onClick={dismissBanner}
                 aria-label="Fechar aviso de instalação"
-                className="-mt-1.5 -mr-1.5 min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.06] ui-press cursor-pointer shrink-0"
+                className="-mt-1.5 -mr-1.5 min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.06] ui-press cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -281,13 +281,13 @@ function PwaInstallGuideModal() {
       role="dialog"
       aria-modal="true"
       aria-labelledby="pwa-install-guide-title"
-      className={`fixed inset-0 z-[60] bg-slate-950/70 flex items-end sm:items-center justify-center p-4 pb-[max(1rem,env(safe-area-inset-bottom))] no-print backdrop-fade ${
+      className={`fixed inset-0 z-[60] bg-slate-950/75 flex items-end sm:items-center justify-center p-4 pb-[max(1rem,env(safe-area-inset-bottom))] no-print backdrop-fade ${
         isEntering ? 'opacity-100' : 'opacity-0 pointer-events-none'
       }`}
       onClick={closeGuide}
     >
       <div
-        className={`w-full max-w-md max-h-[90dvh] overflow-y-auto overflow-x-hidden rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-white/[0.1] shadow-2xl modal-panel ${
+        className={`w-full max-w-md max-h-[90dvh] overflow-y-auto overflow-x-hidden overscroll-contain modal-scroll rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-white/[0.1] shadow-2xl modal-panel ${
           isEntering ? 'opacity-100 scale-100 translate-y-0' : 'opacity-0 scale-[0.97] translate-y-2'
         }`}
         onClick={(e) => e.stopPropagation()}
@@ -317,7 +317,7 @@ function PwaInstallGuideModal() {
             type="button"
             onClick={closeGuide}
             aria-label="Fechar instruções de instalação"
-            className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl text-slate-500 hover:text-[#0F172A] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.06] cursor-pointer shrink-0"
+            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl text-slate-500 hover:text-[#0F172A] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.06] cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>

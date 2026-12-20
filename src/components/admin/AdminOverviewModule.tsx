@@ -332,7 +332,7 @@ export function AdminOverviewModule({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Buscar aluno ou código..."
-              className="w-full min-h-[44px] pl-10 pr-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#111827] text-sm text-[#0F172A] dark:text-[#F8FAFC] placeholder:text-slate-400 color-transition"
+              className="w-full min-h-[44px] pl-10 pr-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#111827] text-base sm:text-sm text-[#0F172A] dark:text-[#F8FAFC] placeholder:text-slate-400 color-transition"
             />
           </div>
           <button
@@ -347,25 +347,25 @@ export function AdminOverviewModule({
       </section>
 
       {/* 4 KPIs essenciais da turma (stagger 40ms apenas na montagem inicial) */}
-      <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <div
           style={{ '--stagger-delay': `${computeStaggerDelayMs(0)}ms` } as React.CSSProperties}
-          className="kpi-stagger bg-white dark:bg-[#111827] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:shadow-none"
+          className="min-w-0 kpi-stagger bg-white dark:bg-[#111827] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-4 xl:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:shadow-none"
         >
-          <div className="text-xs font-medium text-[#475569] dark:text-[#94A3B8]">Alunos Ativos</div>
+          <div className="text-xs font-medium text-[#475569] dark:text-[#94A3B8] truncate">Alunos Ativos</div>
           <div className="text-2xl sm:text-3xl font-bold tabular-nums text-[#0F172A] dark:text-[#F8FAFC] mt-2">
             {kpis.activeStudents}
           </div>
-          <div className="text-xs text-slate-500 dark:text-[#94A3B8] mt-1 tabular-nums">
+          <div className="text-xs text-slate-500 dark:text-[#94A3B8] mt-1 tabular-nums truncate">
             de {state.students.length} cadastrado(s)
           </div>
         </div>
 
         <div
           style={{ '--stagger-delay': `${computeStaggerDelayMs(1)}ms` } as React.CSSProperties}
-          className="kpi-stagger bg-white dark:bg-[#111827] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:shadow-none"
+          className="min-w-0 kpi-stagger bg-white dark:bg-[#111827] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-4 xl:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:shadow-none"
         >
-          <div className="text-xs font-medium text-[#475569] dark:text-[#94A3B8]">Média da Turma</div>
+          <div className="text-xs font-medium text-[#475569] dark:text-[#94A3B8] truncate">Média da Turma</div>
           <div
             className={`text-2xl sm:text-3xl font-bold tabular-nums mt-2 ${semanticPerformanceTextClass(
               kpis.acad.overallPct
@@ -373,16 +373,16 @@ export function AdminOverviewModule({
           >
             {kpis.acad.overallPct !== null ? `${kpis.acad.overallPct}%` : '—'}
           </div>
-          <div className="text-xs text-slate-500 dark:text-[#94A3B8] mt-1 tabular-nums">
+          <div className="text-xs text-slate-500 dark:text-[#94A3B8] mt-1 tabular-nums truncate">
             Redação: {kpis.acad.essaysAvgScore ?? '—'} pts
           </div>
         </div>
 
         <div
           style={{ '--stagger-delay': `${computeStaggerDelayMs(2)}ms` } as React.CSSProperties}
-          className="kpi-stagger bg-white dark:bg-[#111827] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:shadow-none"
+          className="min-w-0 kpi-stagger bg-white dark:bg-[#111827] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-4 xl:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:shadow-none"
         >
-          <div className="text-xs font-medium text-[#475569] dark:text-[#94A3B8]">
+          <div className="text-xs font-medium text-[#475569] dark:text-[#94A3B8] truncate">
             Frequência Média
           </div>
           <div
@@ -392,16 +392,16 @@ export function AdminOverviewModule({
           >
             {kpis.att.attendanceRatePct !== null ? `${kpis.att.attendanceRatePct}%` : '—'}
           </div>
-          <div className="text-xs text-slate-500 dark:text-[#94A3B8] mt-1 tabular-nums">
+          <div className="text-xs text-slate-500 dark:text-[#94A3B8] mt-1 tabular-nums truncate">
             {kpis.att.unjustifiedAbsences} falta(s) não justif.
           </div>
         </div>
 
         <div
           style={{ '--stagger-delay': `${computeStaggerDelayMs(3)}ms` } as React.CSSProperties}
-          className="kpi-stagger bg-white dark:bg-[#111827] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:shadow-none"
+          className="min-w-0 kpi-stagger bg-white dark:bg-[#111827] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-4 xl:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:shadow-none"
         >
-          <div className="text-xs font-medium text-[#475569] dark:text-[#94A3B8]">
+          <div className="text-xs font-medium text-[#475569] dark:text-[#94A3B8] truncate">
             Alertas Pendentes
           </div>
           <div
@@ -413,14 +413,14 @@ export function AdminOverviewModule({
           >
             {kpis.pendingAlerts.length}
           </div>
-          <div className="text-xs text-slate-500 dark:text-[#94A3B8] mt-1 tabular-nums">
+          <div className="text-xs text-slate-500 dark:text-[#94A3B8] mt-1 tabular-nums truncate">
             {recentAlerts.length} ativo(s) no painel
           </div>
         </div>
       </section>
 
       {/* Tabela limpa de Alunos + Bloco lateral compacto de Alertas Recentes */}
-      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_316px] gap-6 items-start">
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_316px] gap-4 xl:gap-6 items-start">
         <section className="min-w-0 bg-white dark:bg-[#111827] border border-slate-200 dark:border-white/[0.08] rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:shadow-none overflow-visible">
           <div className="px-4 sm:px-6 py-4 border-b border-slate-200 dark:border-white/[0.08] flex items-center justify-between gap-3">
             <div className="min-w-0">

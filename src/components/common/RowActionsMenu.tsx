@@ -135,7 +135,7 @@ export function RowActionsMenu({
         aria-label={label}
         aria-haspopup="menu"
         aria-expanded={isOpen}
-        className={`w-10 h-10 sm:w-10 sm:h-10 rounded-xl border inline-flex items-center justify-center ui-press cursor-pointer shrink-0 ${
+        className={`w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl border inline-flex items-center justify-center ui-press cursor-pointer shrink-0 ${
           isOpen
             ? 'border-[#241EA8]/40 dark:border-[#7C86FF]/40 bg-[#241EA8]/10 dark:bg-[#3B49DF]/20 text-[#241EA8] dark:text-[#C7CEFF]'
             : 'border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#1B2436]/80 hover:bg-slate-100 dark:hover:bg-[#232F46] hover:border-slate-300 dark:hover:border-white/[0.16] text-slate-600 dark:text-slate-300'
@@ -182,7 +182,7 @@ export function RowActionsMenu({
                     onClose();
                     item.onClick();
                   }}
-                  className={`w-full min-h-[40px] px-3.5 py-2 text-left text-xs font-medium flex items-center gap-2.5 ui-press cursor-pointer ${
+                  className={`w-full min-h-[44px] px-3.5 py-2 text-left text-xs font-medium flex items-center gap-2.5 ui-press cursor-pointer ${
                     item.tone === 'danger'
                       ? 'text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40'
                       : item.tone === 'accent'

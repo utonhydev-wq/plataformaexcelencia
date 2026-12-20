@@ -355,8 +355,12 @@ interface SubcollectionEssayImageDoc {
  * - Mais de 2 fotos (ou volume combinado acima de 820 KB): salva cada imagem em um documento
  *   próprio na subcoleção `essays/{essayId}/images/{imageId}` e mantém o documento principal leve.
  */
-export async function saveEssayWithImagesToFirestore(essay: Essay): Promise<void> {
-  if (!isFirebaseConfigured || !db || !essay.id) return;
+export async function saveEssayWithImagesToFirestore(
+  essay: Essay
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (!isFirebaseConfigured || !db || !essay.id) {
+    return { ok: true };
+  }
 
   try {
     const published = Boolean(essay.isPublished);
@@ -425,8 +429,13 @@ export async function saveEssayWithImagesToFirestore(essay: Essay): Promise<void
         // Sem subcoleção anterior
       }
     }
+    return { ok: true };
   } catch (err) {
     console.error(`[Firestore] Falha ao salvar redação ${essay.id} com imagens:`, err);
+    return {
+      ok: false,
+      error: translateFirebaseError(err, 'Falha ao salvar a redação no Cloud Firestore.'),
+    };
   }
 }
 

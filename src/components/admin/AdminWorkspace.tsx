@@ -32,7 +32,7 @@ import {
 } from 'lucide-react';
 import { usePortal } from '../../services/dataStore';
 import type { AdminModuleId } from '../../types/academic';
-import { useAnimatedPresence, useScrollingIndicator } from '../../utils/motionConfig';
+import { useAnimatedPresence } from '../../utils/motionConfig';
 import { BrandLogo } from '../common/BrandMark';
 import { PwaInstallButton } from '../common/PwaInstall';
 import { ThemeToggleButton } from '../common/ThemeToggle';
@@ -142,7 +142,6 @@ export function AdminWorkspace({
   const [selectedStudentId, setSelectedStudentId] = useState<string>('all');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const mobileDrawer = useAnimatedPresence(mobileMenuOpen, 220);
-  const sidebarScroll = useScrollingIndicator();
   // Apenas o grupo ativo fica aberto por padrão
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
     principal: true,
@@ -164,10 +163,7 @@ export function AdminWorkspace({
   const renderSidebarNav = () => (
     <nav
       aria-label="Menu administrativo"
-      onScroll={sidebarScroll.onScroll}
-      className={`flex-1 overflow-y-auto overflow-x-hidden sidebar-scroll px-3 py-4 space-y-3 ${
-        sidebarScroll.isScrolling ? 'is-scrolling' : ''
-      }`}
+      className="flex-1 overflow-y-auto overflow-x-hidden sidebar-scroll px-3 py-4 space-y-3"
     >
       {ADMIN_NAV_GROUPS.map((group) => {
         const isOpen = Boolean(openGroups[group.id]);
@@ -203,7 +199,7 @@ export function AdminWorkspace({
                       type="button"
                       onClick={() => handleSelectModule(item.id)}
                       aria-current={isActive ? 'page' : undefined}
-                      className={`w-full min-h-[40px] px-3 py-2 rounded-xl text-[13px] font-medium flex items-center justify-between gap-2 ui-press cursor-pointer ${
+                      className={`w-full min-h-[44px] lg:min-h-[40px] px-3 py-2 rounded-xl text-[13px] font-medium flex items-center justify-between gap-2 ui-press cursor-pointer ${
                         isActive
                           ? 'bg-[#241EA8] dark:bg-[#3B49DF] text-white font-semibold shadow-xs'
                           : 'text-slate-600 dark:text-[#94A3B8] hover:text-[#0F172A] dark:hover:text-white hover:bg-slate-100/80 dark:hover:bg-[#1B2436]'
@@ -255,7 +251,7 @@ export function AdminWorkspace({
       {mobileDrawer.shouldRender && (
         <div className="fixed inset-0 z-40 lg:hidden flex no-print" role="dialog" aria-modal="true" aria-label="Menu de navegação">
           <div
-            className={`fixed inset-0 bg-slate-950/65 backdrop-fade ${
+            className={`fixed inset-0 bg-slate-950/75 backdrop-fade ${
               mobileDrawer.isEntering ? 'opacity-100' : 'opacity-0 pointer-events-none'
             }`}
             onClick={() => setMobileMenuOpen(false)}
@@ -290,7 +286,7 @@ export function AdminWorkspace({
 
       {/* Área Principal rolando naturalmente com a janela */}
       <div className="flex-1 flex flex-col min-w-0 z-0">
-        <header className="sticky top-0 z-30 min-h-16 pt-[env(safe-area-inset-top)] bg-white/95 dark:bg-[#090E1A]/95 border-b border-slate-200/80 dark:border-white/[0.08] px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3 no-print">
+        <header className="sticky top-0 z-30 min-h-16 pt-[env(safe-area-inset-top)] bg-white/95 dark:bg-[#090E1A]/95 border-b border-slate-200/80 dark:border-white/[0.08] px-4 sm:px-5 lg:px-6 xl:px-8 flex items-center justify-between gap-3 no-print">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -346,8 +342,8 @@ export function AdminWorkspace({
           </div>
         </header>
 
-        <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 min-w-0 pb-[max(2rem,env(safe-area-inset-bottom))]">
-          <div key={activeModule} className="view-enter">
+        <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-5 lg:px-6 xl:px-8 py-5 xl:py-6 min-w-0 pb-[max(2rem,env(safe-area-inset-bottom))]">
+          <div key={activeModule} className="view-enter min-w-0">
           {activeModule === 'overview' && (
             <AdminOverviewModule
               selectedStudentId={selectedStudentId}
