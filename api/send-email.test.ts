@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import handler, {
+  buildMailOptions,
   escapeHtml,
   isAuthorizedAdminEmail,
   normalizeRecipients,
@@ -62,8 +63,9 @@ test('isAuthorizedAdminEmail only accepts official admin email', () => {
   assert.equal(isAuthorizedAdminEmail('', 'feliphenry41@gmail.com'), false);
 });
 
-test('renderEmailTemplate builds all 4 branded templates safely with Plataforma Excelência styling', () => {
+test('renderEmailTemplate builds clean, natural personal emails for all 4 types with spam-safe subjects and plain text', () => {
   const portalUrl = 'https://portal.excelencia.edu.br';
+  const spammySubjectPattern = /URGENTE|SENHA|CLIQUE AQUI/i;
 
   const welcome = renderEmailTemplate(
     {
@@ -76,14 +78,22 @@ test('renderEmailTemplate builds all 4 branded templates safely with Plataforma 
     },
     portalUrl
   );
-  assert.ok(welcome.html.includes('#090E1A'));
-  assert.ok(welcome.html.includes('#3B49DF'));
-  assert.ok(welcome.html.includes('PLATAFORMA'));
+  assert.equal(welcome.subject, 'Acesso liberado — Plataforma Excelência');
+  assert.ok(!spammySubjectPattern.test(welcome.subject));
+  assert.ok(welcome.html.includes('background-color:#FFFFFF'));
+  assert.ok(!welcome.html.includes('#090E1A'));
+  assert.ok(welcome.html.includes('Ol&#225;, Clara,'));
   assert.ok(welcome.html.includes('PE-2027-0001'));
-  assert.ok(welcome.html.includes('Ciclo Letivo 2027'));
   assert.ok(welcome.html.includes('Senha&lt;123&gt;'));
   assert.ok(!welcome.html.includes('<script>'));
+  assert.ok(welcome.html.includes('Se preferir, acesse diretamente por:'));
   assert.ok(welcome.html.includes(portalUrl));
+  assert.ok(welcome.html.includes('Prof. Felipe Henry'));
+  assert.ok(welcome.html.includes("responda este e-mail com um &#39;Ok&#39;"));
+  assert.ok(welcome.text.includes('Olá, Clara,'));
+  assert.ok(welcome.text.includes(`Se preferir, acesse diretamente por: ${portalUrl}`));
+  assert.ok(welcome.text.includes('Atenciosamente,\nProf. Felipe Henry — Plataforma Excelência'));
+  assert.ok(welcome.text.includes("responda este e-mail com um 'Ok'"));
 
   const report = renderEmailTemplate(
     {
@@ -94,9 +104,14 @@ test('renderEmailTemplate builds all 4 branded templates safely with Plataforma 
     },
     portalUrl
   );
-  assert.ok(report.subject.includes('Abril / 2027'));
+  assert.equal(report.subject, 'Novo relatório disponível — Plataforma Excelência');
+  assert.ok(!spammySubjectPattern.test(report.subject));
+  assert.ok(report.html.includes('Ol&#225;, Clara,'));
   assert.ok(report.html.includes('Acessar Portal'));
   assert.ok(report.html.includes('Abril / 2027'));
+  assert.ok(report.html.includes('Se preferir, acesse diretamente por:'));
+  assert.ok(report.text.includes('Abril / 2027'));
+  assert.ok(report.text.includes('Atenciosamente,\nProf. Felipe Henry — Plataforma Excelência'));
 
   const essay = renderEmailTemplate(
     {
@@ -110,10 +125,14 @@ test('renderEmailTemplate builds all 4 branded templates safely with Plataforma 
     },
     portalUrl
   );
-  assert.ok(essay.subject.includes('940/1000'));
+  assert.equal(essay.subject, 'Sua redação foi corrigida — Plataforma Excelência');
+  assert.ok(!spammySubjectPattern.test(essay.subject));
+  assert.ok(essay.html.includes('Ol&#225;, Clara,'));
   assert.ok(essay.html.includes('Desafios da educa'));
   assert.ok(essay.html.includes('940/1000'));
   assert.ok(essay.html.includes('C1: 180'));
+  assert.ok(essay.text.includes('940/1000'));
+  assert.ok(essay.text.includes('C1: 180'));
 
   const notice = renderEmailTemplate(
     {
@@ -126,8 +145,32 @@ test('renderEmailTemplate builds all 4 branded templates safely with Plataforma 
     },
     portalUrl
   );
-  assert.ok(notice.subject.startsWith('[Urgente]'));
+  assert.equal(notice.subject, 'Comunicado — Plataforma Excelência');
+  assert.ok(!spammySubjectPattern.test(notice.subject));
   assert.ok(notice.html.includes('Tragam caneta preta.<br />Cheguem'));
+  assert.ok(notice.html.includes('Se preferir, acesse diretamente por:'));
+  assert.ok(notice.text.includes('Tragam caneta preta.\nCheguem às 13h30.'));
+  assert.ok(notice.text.includes('Atenciosamente,\nProf. Felipe Henry — Plataforma Excelência'));
+
+  const singleMail = buildMailOptions({
+    smtpEmail: 'feliphenry41@gmail.com',
+    recipients: ['clara@aluno.edu.br'],
+    rendered: welcome,
+  });
+  assert.equal(singleMail.replyTo, 'feliphenry41@gmail.com');
+  assert.equal(singleMail.to, 'clara@aluno.edu.br');
+  assert.equal(singleMail.bcc, undefined);
+  assert.ok(singleMail.text.length > 50);
+
+  const multiMail = buildMailOptions({
+    smtpEmail: 'feliphenry41@gmail.com',
+    recipients: ['clara@aluno.edu.br', 'lucas@aluno.edu.br'],
+    rendered: notice,
+  });
+  assert.equal(multiMail.replyTo, 'feliphenry41@gmail.com');
+  assert.equal(multiMail.to, 'feliphenry41@gmail.com');
+  assert.deepEqual(multiMail.bcc, ['clara@aluno.edu.br', 'lucas@aluno.edu.br']);
+  assert.ok(multiMail.text.length > 50);
 });
 
 test('handler enforces POST, Bearer auth, valid type, valid recipient, and notice fields', async () => {
