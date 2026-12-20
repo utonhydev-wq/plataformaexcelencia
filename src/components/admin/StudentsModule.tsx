@@ -924,7 +924,7 @@ export function IndividualReportsModule({
 
   return (
     <div className="space-y-5">
-      <div className={`${CARD_CLASS} p-4 flex flex-wrap items-center justify-between gap-4 no-print`}>
+      <div className={`${CARD_CLASS} p-4 flex flex-wrap items-center justify-between gap-4 no-print print:hidden`}>
         <div className="flex flex-wrap items-center gap-3">
           <label htmlFor="ind-rep-st" className="text-xs font-semibold text-slate-600 dark:text-[#94A3B8]">
             Prontuário de:

@@ -114,8 +114,8 @@ export function BrandLogo({
 
   return (
     <span className={wrapperClass}>
-      <BrandLogoSvg mode="dark" className={`hidden dark:block print:!hidden ${sizeClass}`} />
-      <BrandLogoSvg mode="light" className={`block dark:hidden print:!block ${sizeClass}`} />
+      <BrandLogoSvg mode="dark" className={`hidden dark:block ${sizeClass}`} />
+      <BrandLogoSvg mode="light" className={`block dark:hidden ${sizeClass}`} />
     </span>
   );
 }

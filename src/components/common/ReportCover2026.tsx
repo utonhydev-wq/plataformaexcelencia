@@ -1,5 +1,5 @@
 import React from 'react';
-import { Download, Printer } from 'lucide-react';
+import { Printer } from 'lucide-react';
 import type { PortalState, Student } from '../../types/academic';
 import {
   calculateAcademicAverage,
@@ -7,8 +7,17 @@ import {
   calculateProductivityIndex,
   calculateSubjectPerformance,
 } from '../../utils/academicMetrics';
-import { DEFAULT_PDF_BLOCKS, exportStudentInstitutionalPdf } from '../../services/exportService';
 import { BrandLogo, FourStripeBar } from './BrandMark';
+
+function formatReportPrintTitle(fullName: string): string {
+  const sanitized = fullName
+    .replace(/\s*\(Demo\)\s*/i, '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  return `Relatorio_Plataforma_Excelencia_2027_${sanitized || 'Aluno'}`;
+}
 
 export function ReportCover2026({
   student,
@@ -64,14 +73,28 @@ export function ReportCover2026({
     (s) => s.combinedPct !== null || s.questionsTotal > 0
   );
 
-  const handlePdf = () => {
-    exportStudentInstitutionalPdf(student, state, DEFAULT_PDF_BLOCKS, isTeacherCopy);
+  const handlePrint = () => {
+    const previousTitle = document.title;
+    const nextTitle = formatReportPrintTitle(student.fullName);
+    let restored = false;
+
+    const restoreTitle = () => {
+      if (restored) return;
+      restored = true;
+      document.title = previousTitle;
+      window.removeEventListener('afterprint', restoreTitle);
+    };
+
+    document.title = nextTitle;
+    window.addEventListener('afterprint', restoreTitle);
+    window.print();
+    window.setTimeout(restoreTitle, 1000);
     onExported?.();
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3 no-print">
+    <div className="space-y-6 print:space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3 no-print print:hidden">
         <div>
           <h2 className="text-lg font-bold text-[#111322] dark:text-white">
             Relatório Institucional 2027
@@ -80,22 +103,14 @@ export function ReportCover2026({
             Visualização fiel à identidade oficial da Plataforma Excelência, pronta para impressão ou PDF.
           </p>
         </div>
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
+        <div className="flex items-center w-full sm:w-auto">
           <button
             type="button"
-            onClick={() => window.print()}
-            className="w-full sm:w-auto min-h-[44px] px-4 py-2 rounded-xl border border-slate-200/80 dark:border-white/[0.1] bg-white dark:bg-[#1B2436] text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#243047] flex items-center justify-center gap-2 text-center leading-snug cursor-pointer"
+            onClick={handlePrint}
+            className="w-full sm:w-auto min-h-[44px] px-5 py-2 rounded-xl bg-[#3B49DF] hover:bg-[#4F5CEB] text-white text-sm font-semibold flex items-center justify-center gap-2 text-center leading-snug color-transition cursor-pointer"
           >
             <Printer className="w-4 h-4 shrink-0" />
-            <span>Imprimir</span>
-          </button>
-          <button
-            type="button"
-            onClick={handlePdf}
-            className="w-full sm:w-auto min-h-[44px] px-4 py-2 rounded-xl bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] text-white text-sm font-semibold flex items-center justify-center gap-2 text-center leading-snug cursor-pointer"
-          >
-            <Download className="w-4 h-4 shrink-0" />
-            <span>Baixar PDF Institucional</span>
+            <span>Imprimir / PDF</span>
           </button>
         </div>
       </div>

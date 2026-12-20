@@ -479,18 +479,38 @@ html.dark .modal-scroll:hover::-webkit-scrollbar-thumb {
   }
 }
 
-/* Estilização institucional para impressão / exportação PDF */
+/* Estilização institucional para impressão / exportação PDF fiel ao layout real */
 @media print {
   @page {
-    size: A4 portrait;
-    margin: 12mm;
+    size: A4;
+    margin: 10mm;
   }
 
+  *,
+  *::before,
+  *::after {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  html,
   body {
-    background: #ffffff !important;
+    width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  html:not(.dark) body {
+    background: #FFFFFF !important;
     color: #0F172A !important;
-    -webkit-print-color-adjust: exact;
-    print-color-adjust: exact;
+  }
+
+  html.dark body {
+    background: #090E1A !important;
+    color: #F8FAFC !important;
   }
 
   .no-print {
@@ -501,13 +521,23 @@ html.dark .modal-scroll:hover::-webkit-scrollbar-thumb {
     display: block !important;
   }
 
+  .view-enter,
+  .kpi-stagger {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+
   .print-break-before {
     break-before: page;
     page-break-before: always;
   }
 
-  .print-avoid-break {
-    break-inside: avoid;
-    page-break-inside: avoid;
+  .print-avoid-break,
+  article,
+  section,
+  .recharts-wrapper {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
   }
 }

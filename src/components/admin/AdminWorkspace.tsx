@@ -230,9 +230,9 @@ export function AdminWorkspace({
   );
 
   return (
-    <div className="min-h-[100dvh] flex bg-[#F8FAFC] dark:bg-[#090E1A] text-[#0F172A] dark:text-[#F8FAFC]">
+    <div className="min-h-[100dvh] flex print:block bg-[#F8FAFC] dark:bg-[#090E1A] text-[#0F172A] dark:text-[#F8FAFC]">
       {/* Sidebar Desktop sticky (sem dupla barra de rolagem) */}
-      <aside className="hidden lg:flex lg:flex-col w-[248px] shrink-0 sticky top-0 h-[100dvh] bg-white dark:bg-[#111827] border-r border-slate-200/80 dark:border-white/[0.08] no-print">
+      <aside className="hidden lg:flex lg:flex-col w-[248px] shrink-0 sticky top-0 h-[100dvh] bg-white dark:bg-[#111827] border-r border-slate-200/80 dark:border-white/[0.08] no-print print:hidden">
         <div className="h-16 px-4 border-b border-slate-200/80 dark:border-white/[0.08] flex items-center shrink-0">
           <BrandLogo size="sidebar" />
         </div>
@@ -286,7 +286,7 @@ export function AdminWorkspace({
 
       {/* Área Principal rolando naturalmente com a janela */}
       <div className="flex-1 flex flex-col min-w-0 z-0">
-        <header className="sticky top-0 z-30 min-h-16 pt-[env(safe-area-inset-top)] bg-white/95 dark:bg-[#090E1A]/95 border-b border-slate-200/80 dark:border-white/[0.08] px-4 sm:px-5 lg:px-6 xl:px-8 flex items-center justify-between gap-3 no-print">
+        <header className="sticky top-0 z-30 min-h-16 pt-[env(safe-area-inset-top)] bg-white/95 dark:bg-[#090E1A]/95 border-b border-slate-200/80 dark:border-white/[0.08] px-4 sm:px-5 lg:px-6 xl:px-8 flex items-center justify-between gap-3 no-print print:hidden">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -342,7 +342,7 @@ export function AdminWorkspace({
           </div>
         </header>
 
-        <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-5 lg:px-6 xl:px-8 py-5 xl:py-6 min-w-0 pb-[max(2rem,env(safe-area-inset-bottom))]">
+        <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-5 lg:px-6 xl:px-8 py-5 xl:py-6 min-w-0 pb-[max(2rem,env(safe-area-inset-bottom))] print:max-w-none print:p-0 print:m-0">
           <div key={activeModule} className="view-enter min-w-0">
           {activeModule === 'overview' && (
             <AdminOverviewModule
