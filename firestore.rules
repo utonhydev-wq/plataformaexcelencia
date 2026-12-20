@@ -1,0 +1,239 @@
+rules_version = '2';
+
+// ============================================================================
+// Portal de Desempenho Acadêmico — Plataforma Excelência (Prof. Felipe Henry)
+// Regras de Segurança do Cloud Firestore (Zero-Trust / LGPD)
+//
+// Invariantes aplicadas no servidor:
+// 1. Apenas o Prof. Felipe Henry (users/{uid}.role == 'admin' ativo) pode
+//    criar, editar, publicar, arquivar ou excluir qualquer registro.
+// 2. Cada Aluno (request.auth.uid == studentId) só pode ler os próprios
+//    documentos onde `published == true` (zero acesso a outros alunos,
+//    rascunhos não publicados, alertas internos, logs ou notas privadas).
+// 3. Notas privadas do professor são isoladas em `student_private_notes/{id}`.
+// ============================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(docId) {
+      return docId is string && docId.matches('^[a-zA-Z0-9_-]{1,128}$');
+    }
+
+    function hasUserProfile() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userProfile() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isAdmin() {
+      return isSignedIn()
+        && (
+          (request.auth.token.email is string
+            && request.auth.token.email.lower() == 'feliphenry41@gmail.com')
+          || (hasUserProfile()
+            && userProfile().role == 'admin'
+            && userProfile().isActive != false)
+        );
+    }
+
+    function isStudentOwner(studentId) {
+      return isSignedIn()
+        && studentId is string
+        && request.auth.uid == studentId;
+    }
+
+    function canStudentReadOwnPublished(data) {
+      return isStudentOwner(data.studentId) && data.published == true;
+    }
+
+    function isValidPublishedDoc(data) {
+      return data.studentId is string
+        && isValidId(data.studentId)
+        && data.published is bool;
+    }
+
+    // ------------------------------------------------------------------------
+    // Perfis de acesso e papéis (role: 'admin' | 'student')
+    // ------------------------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isAdmin() || (isSignedIn() && request.auth.uid == userId);
+      allow list: if isAdmin();
+      allow create, update: if isAdmin()
+        && isValidId(userId)
+        && request.resource.data.role in ['admin', 'student'];
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // ------------------------------------------------------------------------
+    // Cadastro de estudantes (document ID == Firebase Auth UID do aluno)
+    // ------------------------------------------------------------------------
+    match /students/{studentId} {
+      allow get: if isAdmin()
+        || (isStudentOwner(studentId)
+            && resource.data.status == 'active');
+      allow list: if isAdmin()
+        || (isStudentOwner(resource.data.id)
+            && resource.data.status == 'active');
+      allow create, update: if isAdmin()
+        && isValidId(studentId)
+        && request.resource.data.published is bool
+        && request.resource.data.fullName is string
+        && request.resource.data.fullName.size() > 0
+        && request.resource.data.fullName.size() <= 160;
+      allow delete: if isAdmin() && isValidId(studentId);
+    }
+
+    // Notas privadas do professor isoladas (100% inacessíveis para alunos)
+    match /student_private_notes/{studentId} {
+      allow read, write: if isAdmin() && isValidId(studentId);
+    }
+
+    // ------------------------------------------------------------------------
+    // Grade curricular e disciplinas (referência compartilhada sem PII)
+    // ------------------------------------------------------------------------
+    match /disciplines/{disciplineId} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if isAdmin() && isValidId(disciplineId);
+    }
+
+    // ------------------------------------------------------------------------
+    // Coleções acadêmicas individuais do aluno (leitura apenas se published == true)
+    // ------------------------------------------------------------------------
+    match /essays/{essayId} {
+      allow read: if isAdmin() || canStudentReadOwnPublished(resource.data);
+      allow create, update: if isAdmin() && isValidId(essayId) && isValidPublishedDoc(request.resource.data);
+      allow delete: if isAdmin() && isValidId(essayId);
+    }
+
+    match /assessments/{assessmentId} {
+      allow read: if isAdmin() || canStudentReadOwnPublished(resource.data);
+      allow create, update: if isAdmin() && isValidId(assessmentId) && isValidPublishedDoc(request.resource.data);
+      allow delete: if isAdmin() && isValidId(assessmentId);
+    }
+
+    match /questions/{questionId} {
+      allow read: if isAdmin() || canStudentReadOwnPublished(resource.data);
+      allow create, update: if isAdmin() && isValidId(questionId) && isValidPublishedDoc(request.resource.data);
+      allow delete: if isAdmin() && isValidId(questionId);
+    }
+
+    match /attendance/{attendanceId} {
+      allow read: if isAdmin() || canStudentReadOwnPublished(resource.data);
+      allow create, update: if isAdmin() && isValidId(attendanceId) && isValidPublishedDoc(request.resource.data);
+      allow delete: if isAdmin() && isValidId(attendanceId);
+    }
+
+    match /readings/{readingId} {
+      allow read: if isAdmin() || canStudentReadOwnPublished(resource.data);
+      allow create, update: if isAdmin() && isValidId(readingId) && isValidPublishedDoc(request.resource.data);
+      allow delete: if isAdmin() && isValidId(readingId);
+    }
+
+    match /activities/{activityId} {
+      allow read: if isAdmin() || canStudentReadOwnPublished(resource.data);
+      allow create, update: if isAdmin() && isValidId(activityId) && isValidPublishedDoc(request.resource.data);
+      allow delete: if isAdmin() && isValidId(activityId);
+    }
+
+    match /behavior/{behaviorId} {
+      allow read: if isAdmin() || canStudentReadOwnPublished(resource.data);
+      allow create, update: if isAdmin() && isValidId(behaviorId) && isValidPublishedDoc(request.resource.data);
+      allow delete: if isAdmin() && isValidId(behaviorId);
+    }
+
+    // Comentários pedagógicos: notas privadas têm published == false (nunca visíveis ao aluno)
+    match /comments/{commentId} {
+      allow read: if isAdmin()
+        || (canStudentReadOwnPublished(resource.data)
+            && resource.data.visibility == 'public_student');
+      allow create, update: if isAdmin() && isValidId(commentId) && isValidPublishedDoc(request.resource.data);
+      allow delete: if isAdmin() && isValidId(commentId);
+    }
+
+    match /mastery/{masteryId} {
+      allow read: if isAdmin() || canStudentReadOwnPublished(resource.data);
+      allow create, update: if isAdmin() && isValidId(masteryId) && isValidPublishedDoc(request.resource.data);
+      allow delete: if isAdmin() && isValidId(masteryId);
+    }
+
+    match /difficulties/{difficultyId} {
+      allow read: if isAdmin() || canStudentReadOwnPublished(resource.data);
+      allow create, update: if isAdmin() && isValidId(difficultyId) && isValidPublishedDoc(request.resource.data);
+      allow delete: if isAdmin() && isValidId(difficultyId);
+    }
+
+    match /goals/{goalId} {
+      allow read: if isAdmin() || canStudentReadOwnPublished(resource.data);
+      allow create, update: if isAdmin() && isValidId(goalId) && isValidPublishedDoc(request.resource.data);
+      allow delete: if isAdmin() && isValidId(goalId);
+    }
+
+    match /schedules/{scheduleId} {
+      allow read: if isAdmin() || canStudentReadOwnPublished(resource.data);
+      allow create, update: if isAdmin() && isValidId(scheduleId) && isValidPublishedDoc(request.resource.data);
+      allow delete: if isAdmin() && isValidId(scheduleId);
+    }
+
+    match /bulletins/{bulletinId} {
+      allow read: if isAdmin() || canStudentReadOwnPublished(resource.data);
+      allow create, update: if isAdmin() && isValidId(bulletinId) && isValidPublishedDoc(request.resource.data);
+      allow delete: if isAdmin() && isValidId(bulletinId);
+    }
+
+    match /achievements/{achievementId} {
+      allow read: if isAdmin() || canStudentReadOwnPublished(resource.data);
+      allow create, update: if isAdmin() && isValidId(achievementId) && isValidPublishedDoc(request.resource.data);
+      allow delete: if isAdmin() && isValidId(achievementId);
+    }
+
+    // ------------------------------------------------------------------------
+    // Avisos institucionais (globais ou individuais)
+    // ------------------------------------------------------------------------
+    match /notices/{noticeId} {
+      allow read: if isAdmin()
+        || (isSignedIn()
+            && resource.data.published == true
+            && (resource.data.studentId == null || resource.data.studentId == request.auth.uid));
+      allow create, delete: if isAdmin() && isValidId(noticeId);
+      allow update: if isAdmin()
+        || (isSignedIn()
+            && isValidId(noticeId)
+            && resource.data.published == true
+            && (resource.data.studentId == null || resource.data.studentId == request.auth.uid)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readByStudentIds'])
+            && request.resource.data.readByStudentIds is list
+            && request.resource.data.readByStudentIds.size() <= 500);
+    }
+
+    // ------------------------------------------------------------------------
+    // Alertas pedagógicos, auditoria e configurações (exclusivos do professor)
+    // ------------------------------------------------------------------------
+    match /alerts/{alertId} {
+      allow read, write: if isAdmin() && isValidId(alertId);
+    }
+
+    match /audit_logs/{logId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() && isValidId(logId);
+      allow update, delete: if false;
+    }
+
+    match /settings/{settingId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin() && isValidId(settingId);
+    }
+
+    // Bloqueio padrão para qualquer outro caminho não mapeado
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

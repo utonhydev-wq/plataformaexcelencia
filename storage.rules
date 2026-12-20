@@ -1,0 +1,44 @@
+rules_version = '2';
+
+// ============================================================================
+// Portal de Desempenho Acadêmico — Plataforma Excelência (Prof. Felipe Henry)
+// Regras de Segurança do Firebase Storage (Redações e Correções)
+// ============================================================================
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn()
+        && firestore.exists(/databases/(default)/documents/users/$(request.auth.uid))
+        && firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.role == 'admin'
+        && firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.isActive != false;
+    }
+
+    function isAllowedEssayFile() {
+      return request.resource != null
+        && request.resource.size <= 5 * 1024 * 1024
+        && (request.resource.contentType.matches('image/(png|jpeg|webp)')
+            || request.resource.contentType == 'application/pdf');
+    }
+
+    match /essays/{studentId}/{essayId}/{fileName} {
+      allow read: if isAdmin()
+        || (isSignedIn()
+            && request.auth.uid == studentId
+            && firestore.exists(/databases/(default)/documents/essays/$(essayId))
+            && firestore.get(/databases/(default)/documents/essays/$(essayId)).data.studentId == studentId
+            && firestore.get(/databases/(default)/documents/essays/$(essayId)).data.published == true);
+      allow create, update: if isAdmin() && isAllowedEssayFile();
+      allow delete: if isAdmin();
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

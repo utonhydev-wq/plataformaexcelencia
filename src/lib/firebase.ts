@@ -1,0 +1,584 @@
+import { getApps, initializeApp, type FirebaseApp, type FirebaseOptions } from 'firebase/app';
+import {
+  createUserWithEmailAndPassword,
+  getAuth,
+  inMemoryPersistence,
+  setPersistence,
+  signOut,
+  type Auth,
+} from 'firebase/auth';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  getFirestore,
+  query,
+  setDoc,
+  where,
+  type Firestore,
+} from 'firebase/firestore';
+import {
+  deleteObject,
+  getDownloadURL,
+  getStorage,
+  ref,
+  uploadBytes,
+  type FirebaseStorage,
+} from 'firebase/storage';
+import type { PortalState } from '../types/academic';
+import {
+  DEFAULT_ADMIN_EMAIL,
+  isOfficialAdminEmail,
+  resolveStudentAuthEmail,
+} from '../utils/authHelpers';
+
+export { isOfficialAdminEmail, resolveStudentAuthEmail };
+
+const firebaseConfig: FirebaseOptions = {
+  apiKey: (import.meta.env.VITE_FIREBASE_API_KEY as string | undefined)?.trim() ?? '',
+  authDomain: (import.meta.env.VITE_FIREBASE_AUTH_DOMAIN as string | undefined)?.trim() ?? '',
+  projectId: (import.meta.env.VITE_FIREBASE_PROJECT_ID as string | undefined)?.trim() ?? '',
+  storageBucket: (import.meta.env.VITE_FIREBASE_STORAGE_BUCKET as string | undefined)?.trim() ?? '',
+  messagingSenderId:
+    (import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID as string | undefined)?.trim() ?? '',
+  appId: (import.meta.env.VITE_FIREBASE_APP_ID as string | undefined)?.trim() ?? '',
+};
+
+export const ADMIN_INSTITUTIONAL_EMAIL =
+  (import.meta.env.VITE_ADMIN_EMAIL as string | undefined)?.trim() || DEFAULT_ADMIN_EMAIL;
+
+/**
+ * Indica se as variáveis de ambiente VITE_FIREBASE_* foram configuradas.
+ * Quando falso, o portal opera automaticamente em memória/localStorage para testes locais.
+ */
+export const isFirebaseConfigured = Boolean(
+  firebaseConfig.apiKey &&
+    firebaseConfig.authDomain &&
+    firebaseConfig.projectId &&
+    firebaseConfig.storageBucket &&
+    firebaseConfig.messagingSenderId &&
+    firebaseConfig.appId
+);
+
+const SECONDARY_APP_NAME = 'AdminStudentCreator';
+
+let primaryApp: FirebaseApp | null = null;
+let secondaryApp: FirebaseApp | null = null;
+let primaryAuth: Auth | null = null;
+let secondaryAuth: Auth | null = null;
+let firestoreDb: Firestore | null = null;
+let firebaseStorage: FirebaseStorage | null = null;
+
+if (isFirebaseConfigured) {
+  const existingApps = getApps();
+  primaryApp =
+    existingApps.find((app) => app.name === '[DEFAULT]') ?? initializeApp(firebaseConfig);
+  secondaryApp =
+    existingApps.find((app) => app.name === SECONDARY_APP_NAME) ??
+    initializeApp(firebaseConfig, SECONDARY_APP_NAME);
+
+  primaryAuth = getAuth(primaryApp);
+  secondaryAuth = getAuth(secondaryApp);
+  // Garante persistência apenas em memória na instância secundária para nunca interferir na sessão do professor
+  void setPersistence(secondaryAuth, inMemoryPersistence);
+
+  firestoreDb = getFirestore(primaryApp);
+  firebaseStorage = getStorage(primaryApp);
+}
+
+export const firebaseApp = primaryApp;
+export const adminStudentCreatorApp = secondaryApp;
+export const auth = primaryAuth;
+export const studentCreatorAuth = secondaryAuth;
+export const db = firestoreDb;
+export const storage = firebaseStorage;
+
+/**
+ * Nomes canônicos das coleções no Cloud Firestore.
+ */
+export const FIRESTORE_COLLECTIONS = {
+  users: 'users',
+  students: 'students',
+  disciplines: 'disciplines',
+  assessments: 'assessments',
+  essays: 'essays',
+  questions: 'questions',
+  attendance: 'attendance',
+  readings: 'readings',
+  activities: 'activities',
+  behavior: 'behavior',
+  comments: 'comments',
+  mastery: 'mastery',
+  difficulties: 'difficulties',
+  goals: 'goals',
+  schedules: 'schedules',
+  bulletins: 'bulletins',
+  achievements: 'achievements',
+  notices: 'notices',
+  alerts: 'alerts',
+  auditLogs: 'audit_logs',
+  settings: 'settings',
+} as const;
+
+export type FirestoreCollectionName =
+  (typeof FIRESTORE_COLLECTIONS)[keyof typeof FIRESTORE_COLLECTIONS];
+
+/**
+ * Cria conta de aluno (e-mail e senha) no Firebase Authentication usando a instância
+ * isolada `AdminStudentCreator`, preservando integralmente a sessão ativa do Prof. Felipe Henry.
+ */
+export async function createStudentAuthAccount(
+  emailOrAccessCode: string,
+  password: string
+): Promise<{ uid: string | null; authEmail?: string; error?: string }> {
+  if (!isFirebaseConfigured || !secondaryAuth) {
+    return { uid: null };
+  }
+  const cleanEmail = resolveStudentAuthEmail(emailOrAccessCode);
+  if (!cleanEmail || password.length < 6) {
+    return { uid: null, error: 'Informe um e-mail ou código válido e senha com no mínimo 6 caracteres.' };
+  }
+  try {
+    await setPersistence(secondaryAuth, inMemoryPersistence);
+    const cred = await createUserWithEmailAndPassword(secondaryAuth, cleanEmail, password);
+    const createdUid = cred.user.uid;
+    return { uid: createdUid, authEmail: cleanEmail };
+  } catch (err: unknown) {
+    const code = (err as { code?: string })?.code ?? '';
+    if (code === 'auth/email-already-in-use') {
+      return { uid: null, error: 'Este e-mail já está cadastrado no Firebase Authentication.' };
+    }
+    if (code === 'auth/invalid-email') {
+      return { uid: null, error: 'Formato de e-mail inválido.' };
+    }
+    if (code === 'auth/weak-password') {
+      return { uid: null, error: 'A senha deve ter no mínimo 6 caracteres.' };
+    }
+    return { uid: null, error: 'Não foi possível criar o acesso do estudante no Firebase Auth.' };
+  } finally {
+    try {
+      await signOut(secondaryAuth);
+    } catch {
+      // ignora erro ao limpar instância isolada
+    }
+  }
+}
+
+const ALLOWED_UPLOAD_MIME_TYPES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'application/pdf',
+]);
+const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+
+function sanitizeSegment(segment: string): string {
+  return segment.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 80) || 'item';
+}
+
+function sanitizeFileName(name: string): string {
+  const cleaned = name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120);
+  return cleaned || 'arquivo';
+}
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const value = typeof reader.result === 'string' ? reader.result : '';
+      if (!value.startsWith('data:image/') && !value.startsWith('data:application/pdf')) {
+        reject(new Error('Conteúdo de arquivo inválido.'));
+        return;
+      }
+      resolve(value);
+    };
+    reader.onerror = () => reject(new Error('Falha ao ler arquivo selecionado.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+/**
+ * Faz upload de foto de redação manuscrita ou arquivo de correção para o Firebase Storage
+ * em `essays/{studentId}/{essayId}/...`. Quando Firebase não está configurado no ambiente local,
+ * gera Data URL localmente para manter o preview 100% funcional.
+ */
+export async function uploadEssayAsset(
+  studentId: string,
+  essayId: string,
+  file: File,
+  kind: 'sheet' | 'correction'
+): Promise<{ url: string; storagePath?: string; error?: string }> {
+  if (!ALLOWED_UPLOAD_MIME_TYPES.has(file.type)) {
+    return { url: '', error: 'Formato não suportado. Envie PNG, JPG, WEBP ou PDF.' };
+  }
+  if (file.size > MAX_UPLOAD_BYTES) {
+    return { url: '', error: 'Arquivo excede o limite de 5 MB.' };
+  }
+
+  if (!isFirebaseConfigured || !storage) {
+    try {
+      const dataUrl = await readFileAsDataUrl(file);
+      return { url: dataUrl };
+    } catch {
+      return { url: '', error: 'Não foi possível processar o arquivo localmente.' };
+    }
+  }
+
+  try {
+    const safeStudent = sanitizeSegment(studentId);
+    const safeEssay = sanitizeSegment(essayId);
+    const safeFile = sanitizeFileName(file.name);
+    const storagePath = `essays/${safeStudent}/${safeEssay}/${kind}_${Date.now()}_${safeFile}`;
+    const fileRef = ref(storage, storagePath);
+    await uploadBytes(fileRef, file, { contentType: file.type });
+    const downloadUrl = await getDownloadURL(fileRef);
+    return { url: downloadUrl, storagePath };
+  } catch {
+    return {
+      url: '',
+      error: 'Falha ao enviar arquivo ao Firebase Storage. Verifique as permissões e tente novamente.',
+    };
+  }
+}
+
+/**
+ * Remove um arquivo salvo no Firebase Storage, se aplicável.
+ */
+export async function deleteEssayAsset(storagePath?: string): Promise<void> {
+  if (!isFirebaseConfigured || !storage || !storagePath) return;
+  try {
+    await deleteObject(ref(storage, storagePath));
+  } catch {
+    // Arquivo já removido ou inexistente
+  }
+}
+
+/**
+ * Remove chaves undefined antes de gravar no Firestore (Firestore rejeita valores undefined).
+ */
+function stripUndefined<T extends Record<string, unknown>>(obj: T): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (v !== undefined) {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
+/**
+ * Salva/atualiza um documento no Cloud Firestore espelhando o campo `published`
+ * quando aplicável para conformidade estrita com `firestore.rules`.
+ */
+export async function upsertFirestoreDoc(
+  collectionName: FirestoreCollectionName,
+  docId: string,
+  payload: Record<string, unknown>
+): Promise<void> {
+  if (!isFirebaseConfigured || !db || !docId) return;
+  try {
+    const clean = stripUndefined(payload);
+    await setDoc(doc(db, collectionName, docId), clean, { merge: true });
+  } catch (err) {
+    console.error(`[Firestore] Falha ao gravar em ${collectionName}/${docId}:`, err);
+  }
+}
+
+export async function removeFirestoreDoc(
+  collectionName: FirestoreCollectionName,
+  docId: string
+): Promise<void> {
+  if (!isFirebaseConfigured || !db || !docId) return;
+  try {
+    await deleteDoc(doc(db, collectionName, docId));
+  } catch (err) {
+    console.error(`[Firestore] Falha ao excluir ${collectionName}/${docId}:`, err);
+  }
+}
+
+async function fetchCollectionDocs<T>(
+  collectionName: FirestoreCollectionName,
+  studentScopeUid?: string,
+  requirePublished?: boolean
+): Promise<T[]> {
+  if (!db) return [];
+  const colRef = collection(db, collectionName);
+  const constraints = [];
+  if (studentScopeUid) {
+    constraints.push(where('studentId', '==', studentScopeUid));
+  }
+  if (requirePublished) {
+    constraints.push(where('published', '==', true));
+  }
+  const q = constraints.length > 0 ? query(colRef, ...constraints) : colRef;
+  const snap = await getDocs(q);
+  return snap.docs.map((d) => ({ ...(d.data() as Record<string, unknown>), id: d.id }) as T);
+}
+
+/**
+ * Carrega os dados do Cloud Firestore respeitando rigorosamente o perfil autenticado:
+ * - Admin (Prof. Felipe Henry): lê todas as coleções completas.
+ * - Estudante: consulta apenas seus próprios documentos com `published == true`.
+ */
+export async function loadPortalStateFromFirestore(
+  role: 'admin' | 'student',
+  studentUid?: string,
+  fallbackState?: PortalState
+): Promise<Partial<PortalState> | null> {
+  if (!isFirebaseConfigured || !db) return null;
+
+  try {
+    if (role === 'admin') {
+      const [
+        students,
+        subjects,
+        assessments,
+        essays,
+        questions,
+        attendance,
+        readings,
+        activities,
+        behaviors,
+        comments,
+        mastery,
+        difficulties,
+        goals,
+        schedules,
+        bulletins,
+        achievements,
+        notices,
+        alerts,
+        auditLogs,
+        settingsSnap,
+      ] = await Promise.all([
+        fetchCollectionDocs<PortalState['students'][number]>(FIRESTORE_COLLECTIONS.students),
+        fetchCollectionDocs<PortalState['subjects'][number]>(FIRESTORE_COLLECTIONS.disciplines),
+        fetchCollectionDocs<PortalState['assessments'][number]>(FIRESTORE_COLLECTIONS.assessments),
+        fetchCollectionDocs<PortalState['essays'][number]>(FIRESTORE_COLLECTIONS.essays),
+        fetchCollectionDocs<PortalState['questions'][number]>(FIRESTORE_COLLECTIONS.questions),
+        fetchCollectionDocs<PortalState['attendance'][number]>(FIRESTORE_COLLECTIONS.attendance),
+        fetchCollectionDocs<PortalState['readings'][number]>(FIRESTORE_COLLECTIONS.readings),
+        fetchCollectionDocs<PortalState['activities'][number]>(FIRESTORE_COLLECTIONS.activities),
+        fetchCollectionDocs<PortalState['behaviors'][number]>(FIRESTORE_COLLECTIONS.behavior),
+        fetchCollectionDocs<PortalState['comments'][number]>(FIRESTORE_COLLECTIONS.comments),
+        fetchCollectionDocs<PortalState['mastery'][number]>(FIRESTORE_COLLECTIONS.mastery),
+        fetchCollectionDocs<PortalState['difficulties'][number]>(FIRESTORE_COLLECTIONS.difficulties),
+        fetchCollectionDocs<PortalState['goals'][number]>(FIRESTORE_COLLECTIONS.goals),
+        fetchCollectionDocs<PortalState['schedules'][number]>(FIRESTORE_COLLECTIONS.schedules),
+        fetchCollectionDocs<PortalState['bulletins'][number]>(FIRESTORE_COLLECTIONS.bulletins),
+        fetchCollectionDocs<PortalState['achievements'][number]>(FIRESTORE_COLLECTIONS.achievements),
+        fetchCollectionDocs<PortalState['notices'][number]>(FIRESTORE_COLLECTIONS.notices),
+        fetchCollectionDocs<PortalState['alerts'][number]>(FIRESTORE_COLLECTIONS.alerts),
+        fetchCollectionDocs<PortalState['auditLogs'][number]>(FIRESTORE_COLLECTIONS.auditLogs),
+        getDoc(doc(db, FIRESTORE_COLLECTIONS.settings, 'global')),
+      ]);
+
+      return {
+        students,
+        subjects: subjects.length > 0 ? subjects : fallbackState?.subjects,
+        assessments,
+        essays,
+        questions,
+        attendance,
+        readings,
+        activities,
+        behaviors,
+        comments,
+        mastery,
+        difficulties,
+        goals,
+        schedules,
+        bulletins,
+        achievements,
+        notices,
+        alerts,
+        auditLogs,
+        settings: settingsSnap.exists()
+          ? ({ ...(fallbackState?.settings ?? {}), ...settingsSnap.data() } as PortalState['settings'])
+          : fallbackState?.settings,
+      };
+    }
+
+    if (!studentUid) return null;
+
+    const studentDocSnap = await getDoc(doc(db, FIRESTORE_COLLECTIONS.students, studentUid));
+    const students = studentDocSnap.exists()
+      ? [({ ...studentDocSnap.data(), id: studentDocSnap.id } as PortalState['students'][number])]
+      : [];
+
+    const [
+      subjects,
+      assessments,
+      essays,
+      questions,
+      attendance,
+      readings,
+      activities,
+      behaviors,
+      comments,
+      mastery,
+      difficulties,
+      goals,
+      schedules,
+      bulletins,
+      achievements,
+      studentNotices,
+      globalNotices,
+      settingsSnap,
+    ] = await Promise.all([
+      fetchCollectionDocs<PortalState['subjects'][number]>(FIRESTORE_COLLECTIONS.disciplines),
+      fetchCollectionDocs<PortalState['assessments'][number]>(
+        FIRESTORE_COLLECTIONS.assessments,
+        studentUid,
+        true
+      ),
+      fetchCollectionDocs<PortalState['essays'][number]>(
+        FIRESTORE_COLLECTIONS.essays,
+        studentUid,
+        true
+      ),
+      fetchCollectionDocs<PortalState['questions'][number]>(
+        FIRESTORE_COLLECTIONS.questions,
+        studentUid,
+        true
+      ),
+      fetchCollectionDocs<PortalState['attendance'][number]>(
+        FIRESTORE_COLLECTIONS.attendance,
+        studentUid,
+        true
+      ),
+      fetchCollectionDocs<PortalState['readings'][number]>(
+        FIRESTORE_COLLECTIONS.readings,
+        studentUid,
+        true
+      ),
+      fetchCollectionDocs<PortalState['activities'][number]>(
+        FIRESTORE_COLLECTIONS.activities,
+        studentUid,
+        true
+      ),
+      fetchCollectionDocs<PortalState['behaviors'][number]>(
+        FIRESTORE_COLLECTIONS.behavior,
+        studentUid,
+        true
+      ),
+      fetchCollectionDocs<PortalState['comments'][number]>(
+        FIRESTORE_COLLECTIONS.comments,
+        studentUid,
+        true
+      ),
+      fetchCollectionDocs<PortalState['mastery'][number]>(
+        FIRESTORE_COLLECTIONS.mastery,
+        studentUid,
+        true
+      ),
+      fetchCollectionDocs<PortalState['difficulties'][number]>(
+        FIRESTORE_COLLECTIONS.difficulties,
+        studentUid,
+        true
+      ),
+      fetchCollectionDocs<PortalState['goals'][number]>(
+        FIRESTORE_COLLECTIONS.goals,
+        studentUid,
+        true
+      ),
+      fetchCollectionDocs<PortalState['schedules'][number]>(
+        FIRESTORE_COLLECTIONS.schedules,
+        studentUid,
+        true
+      ),
+      fetchCollectionDocs<PortalState['bulletins'][number]>(
+        FIRESTORE_COLLECTIONS.bulletins,
+        studentUid,
+        true
+      ),
+      fetchCollectionDocs<PortalState['achievements'][number]>(
+        FIRESTORE_COLLECTIONS.achievements,
+        studentUid,
+        true
+      ),
+      fetchCollectionDocs<PortalState['notices'][number]>(
+        FIRESTORE_COLLECTIONS.notices,
+        studentUid,
+        true
+      ),
+      getDocs(
+        query(
+          collection(db, FIRESTORE_COLLECTIONS.notices),
+          where('studentId', '==', null),
+          where('published', '==', true)
+        )
+      ).then((snap) =>
+        snap.docs.map(
+          (d) => ({ ...(d.data() as Record<string, unknown>), id: d.id }) as PortalState['notices'][number]
+        )
+      ),
+      getDoc(doc(db, FIRESTORE_COLLECTIONS.settings, 'global')),
+    ]);
+
+    const noticesMap = new Map<string, PortalState['notices'][number]>();
+    for (const n of [...studentNotices, ...globalNotices]) {
+      noticesMap.set(n.id, n);
+    }
+
+    return {
+      students,
+      subjects: subjects.length > 0 ? subjects : fallbackState?.subjects,
+      assessments,
+      essays,
+      questions,
+      attendance,
+      readings,
+      activities,
+      behaviors,
+      comments,
+      mastery,
+      difficulties,
+      goals,
+      schedules,
+      bulletins,
+      achievements,
+      notices: Array.from(noticesMap.values()),
+      alerts: [],
+      auditLogs: [],
+      settings: settingsSnap.exists()
+        ? ({ ...(fallbackState?.settings ?? {}), ...settingsSnap.data() } as PortalState['settings'])
+        : fallbackState?.settings,
+    };
+  } catch (err) {
+    console.error('[Firestore] Erro ao carregar dados do portal:', err);
+    return null;
+  }
+}
+
+/**
+ * Chama a rota serverless `/api/delete-student` na Vercel para excluir com segurança
+ * a conta no Firebase Authentication e todos os documentos relacionados no Firestore.
+ */
+export async function callDeleteStudentApi(
+  studentId: string
+): Promise<{ ok: boolean; error?: string }> {
+  if (!isFirebaseConfigured || !auth?.currentUser) {
+    return { ok: true };
+  }
+  try {
+    const idToken = await auth.currentUser.getIdToken();
+    const res = await fetch('/api/delete-student', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({ studentId }),
+    });
+    if (!res.ok) {
+      const payload = (await res.json().catch(() => ({}))) as { error?: string };
+      return { ok: false, error: payload.error || 'Falha ao excluir estudante no servidor.' };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'Erro de rede ao comunicar com /api/delete-student.' };
+  }
+}

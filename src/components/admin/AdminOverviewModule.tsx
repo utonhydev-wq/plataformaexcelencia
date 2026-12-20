@@ -1,0 +1,764 @@
+import React, { useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowRight,
+  CalendarX2,
+  Eye,
+  KeyRound,
+  Plus,
+  RefreshCw,
+  Search,
+} from 'lucide-react';
+import { usePortal } from '../../services/dataStore';
+import type { AdminModuleId, AttendanceStatus, Student, StudentStatus } from '../../types/academic';
+import {
+  calculateAcademicAverage,
+  calculateAttendanceStats,
+  generateNextStudentCode,
+  generateStudentPassword,
+} from '../../utils/academicMetrics';
+import { semanticPerformanceTextClass } from '../common/ChartPrimitives';
+import { RowActionsMenu } from '../common/RowActionsMenu';
+import { SlideOverDrawer } from '../common/SlideOverDrawer';
+
+function getInitials(name: string): string {
+  const parts = name
+    .replace(' (Demo)', '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) return 'AL';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
+export function AdminOverviewModule({
+  onSelectStudent,
+  onNavigate,
+  onPreviewStudent,
+}: {
+  selectedStudentId: string;
+  onSelectStudent: (id: string) => void;
+  onNavigate: (mod: AdminModuleId) => void;
+  onPreviewStudent?: (studentId: string) => void;
+}) {
+  const { state, allAlerts, addStudent, updateStudent, addAttendance, notify } = usePortal();
+  const [search, setSearch] = useState('');
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+
+  // Slide-over: Novo Aluno / Editar Acesso
+  const [studentDrawerOpen, setStudentDrawerOpen] = useState(false);
+  const [editingStudent, setEditingStudent] = useState<Student | null>(null);
+  const [fullName, setFullName] = useState('');
+  const [loginEmail, setLoginEmail] = useState('');
+  const [demoPassword, setDemoPassword] = useState(() => generateStudentPassword());
+  const [targetCourse, setTargetCourse] = useState('');
+  const [targetInstitution, setTargetInstitution] = useState('');
+  const [status, setStatus] = useState<StudentStatus>('active');
+  const [reportPublished, setReportPublished] = useState(true);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  // Slide-over: Lançar Falta / Presença Rápida
+  const [absenceStudent, setAbsenceStudent] = useState<Student | null>(null);
+  const [attSubjectId, setAttSubjectId] = useState(state.subjects[0]?.id ?? '');
+  const [attDate, setAttDate] = useState(new Date().toISOString().slice(0, 10));
+  const [attStatus, setAttStatus] = useState<AttendanceStatus>('Falta');
+  const [attContent, setAttContent] = useState('');
+  const [attObs, setAttObs] = useState('');
+
+  const openNewStudentDrawer = () => {
+    setEditingStudent(null);
+    setFullName('');
+    setLoginEmail('');
+    setDemoPassword(generateStudentPassword());
+    setTargetCourse('');
+    setTargetInstitution('');
+    setStatus('active');
+    setReportPublished(true);
+    setFormError(null);
+    setStudentDrawerOpen(true);
+  };
+
+  const openEditAccessDrawer = (st: Student) => {
+    setEditingStudent(st);
+    setFullName(st.fullName);
+    setLoginEmail(st.loginEmail);
+    setDemoPassword(st.demoPassword ?? '');
+    setTargetCourse(st.targetCourse);
+    setTargetInstitution(st.targetInstitution);
+    setStatus(st.status);
+    setReportPublished(st.reportPublished);
+    setFormError(null);
+    setStudentDrawerOpen(true);
+  };
+
+  const handleSaveStudent = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFormError(null);
+    if (!fullName.trim() || !loginEmail.trim()) {
+      setFormError('Nome completo e e-mail de acesso são obrigatórios.');
+      return;
+    }
+    const conflict = state.students.find(
+      (s) =>
+        s.loginEmail.toLowerCase() === loginEmail.trim().toLowerCase() &&
+        s.id !== editingStudent?.id
+    );
+    if (conflict) {
+      setFormError('Já existe um aluno cadastrado com este e-mail.');
+      return;
+    }
+
+    if (editingStudent) {
+      updateStudent(editingStudent.id, {
+        fullName: fullName.trim(),
+        loginEmail: loginEmail.trim().toLowerCase(),
+        demoPassword: demoPassword.trim() || editingStudent.demoPassword,
+        targetCourse: targetCourse.trim() || editingStudent.targetCourse,
+        targetInstitution: targetInstitution.trim() || editingStudent.targetInstitution,
+        status,
+        reportPublished,
+      });
+      notify(`Acesso de ${fullName.trim()} atualizado com sucesso`);
+    } else {
+      const res = await addStudent({
+        fullName: fullName.trim(),
+        loginEmail: loginEmail.trim().toLowerCase(),
+        demoPassword: demoPassword.trim() || generateStudentPassword(),
+        targetCourse: targetCourse.trim() || 'ENEM / Vestibulares',
+        targetInstitution: targetInstitution.trim() || 'A definir',
+        enrollmentDate: new Date().toISOString().slice(0, 10),
+        status,
+        allowPasswordChange: true,
+        reportPublished,
+        notesPrivate: '',
+      });
+      if (!res.student) {
+        setFormError(res.error ?? 'Não foi possível cadastrar o aluno.');
+        return;
+      }
+      notify(`Aluno ${res.student.studentCode} cadastrado com sucesso`);
+    }
+    setStudentDrawerOpen(false);
+  };
+
+  const handleSaveQuickAttendance = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!absenceStudent || !attContent.trim()) return;
+    addAttendance({
+      studentId: absenceStudent.id,
+      subjectId: attSubjectId || state.subjects[0]?.id || '',
+      classDate: attDate,
+      classTime: '14:00',
+      status: attStatus,
+      contentTaught: attContent.trim(),
+      observations: attObs.trim(),
+      isPublished: true,
+    });
+    notify(
+      attStatus === 'Falta'
+        ? `Falta registrada na aba de ${absenceStudent.fullName.split(' ')[0]}`
+        : `${attStatus} registrada na aba de ${absenceStudent.fullName.split(' ')[0]}`
+    );
+    setAbsenceStudent(null);
+    setAttContent('');
+    setAttObs('');
+  };
+
+  // KPIs enxutos da turma (4 cards)
+  const kpis = useMemo(() => {
+    const activeStudents = state.students.filter((s) => s.status === 'active').length;
+    const acad = calculateAcademicAverage(state.assessments, state.essays, state.settings);
+    const att = calculateAttendanceStats(state.attendance);
+    const pendingAlerts = allAlerts.filter((a) => a.status === 'Pendente');
+    return { activeStudents, acad, att, pendingAlerts };
+  }, [state, allAlerts]);
+
+  // Dados por aluno para a tabela limpa
+  const studentRows = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return state.students
+      .filter(
+        (s) =>
+          !q ||
+          s.fullName.toLowerCase().includes(q) ||
+          s.studentCode.toLowerCase().includes(q) ||
+          s.loginEmail.toLowerCase().includes(q)
+      )
+      .map((st) => {
+        const stAssess = state.assessments.filter((a) => a.studentId === st.id);
+        const stEssays = state.essays.filter((e) => e.studentId === st.id);
+        const stAtt = state.attendance.filter((a) => a.studentId === st.id);
+        const acad = calculateAcademicAverage(stAssess, stEssays, state.settings);
+        const att = calculateAttendanceStats(stAtt);
+        return {
+          student: st,
+          averagePct: acad.overallPct,
+          essayAvg: acad.essaysAvgScore,
+          absences: att.unjustifiedAbsences,
+          attendanceRate: att.attendanceRatePct,
+        };
+      });
+  }, [state, search]);
+
+  const recentAlerts = useMemo(
+    () =>
+      allAlerts
+        .filter((a) => a.status === 'Pendente' || a.status === 'Em acompanhamento')
+        .slice(0, 5),
+    [allAlerts]
+  );
+
+  return (
+    <div className="space-y-6">
+      {/* Cabeçalho objetivo com busca rápida + botão primário "+ Novo Aluno" */}
+      <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="min-w-0">
+          <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-[#0F172A] dark:text-[#F8FAFC]">
+            Painel do Professor
+          </h2>
+          <p className="text-xs sm:text-sm text-[#475569] dark:text-[#94A3B8] mt-0.5">
+            Visão enxuta da turma, acessos rápidos e acompanhamento de alertas.
+          </p>
+        </div>
+
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
+          <div className="relative min-w-0 sm:w-64">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="search"
+              aria-label="Buscar aluno por nome ou código"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Buscar aluno ou código..."
+              className="w-full min-h-[44px] pl-10 pr-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#111827] text-sm text-[#0F172A] dark:text-[#F8FAFC] placeholder:text-slate-400"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={openNewStudentDrawer}
+            className="min-h-[44px] px-4 py-2 rounded-xl bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 color-transition cursor-pointer whitespace-nowrap shadow-xs"
+          >
+            <Plus className="w-4 h-4" />
+            Novo Aluno
+          </button>
+        </div>
+      </section>
+
+      {/* 4 KPIs essenciais da turma */}
+      <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:shadow-none">
+          <div className="text-xs font-medium text-[#475569] dark:text-[#94A3B8]">Alunos Ativos</div>
+          <div className="text-2xl sm:text-3xl font-bold tabular-nums text-[#0F172A] dark:text-[#F8FAFC] mt-2">
+            {kpis.activeStudents}
+          </div>
+          <div className="text-xs text-slate-500 dark:text-[#94A3B8] mt-1">
+            de {state.students.length} cadastrado(s)
+          </div>
+        </div>
+
+        <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:shadow-none">
+          <div className="text-xs font-medium text-[#475569] dark:text-[#94A3B8]">Média da Turma</div>
+          <div
+            className={`text-2xl sm:text-3xl font-bold tabular-nums mt-2 ${semanticPerformanceTextClass(
+              kpis.acad.overallPct
+            )}`}
+          >
+            {kpis.acad.overallPct !== null ? `${kpis.acad.overallPct}%` : '—'}
+          </div>
+          <div className="text-xs text-slate-500 dark:text-[#94A3B8] mt-1">
+            Redação: {kpis.acad.essaysAvgScore ?? '—'} pts
+          </div>
+        </div>
+
+        <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:shadow-none">
+          <div className="text-xs font-medium text-[#475569] dark:text-[#94A3B8]">
+            Frequência Média
+          </div>
+          <div
+            className={`text-2xl sm:text-3xl font-bold tabular-nums mt-2 ${semanticPerformanceTextClass(
+              kpis.att.attendanceRatePct
+            )}`}
+          >
+            {kpis.att.attendanceRatePct !== null ? `${kpis.att.attendanceRatePct}%` : '—'}
+          </div>
+          <div className="text-xs text-slate-500 dark:text-[#94A3B8] mt-1">
+            {kpis.att.unjustifiedAbsences} falta(s) não justif.
+          </div>
+        </div>
+
+        <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:shadow-none">
+          <div className="text-xs font-medium text-[#475569] dark:text-[#94A3B8]">
+            Alertas Pendentes
+          </div>
+          <div
+            className={`text-2xl sm:text-3xl font-bold tabular-nums mt-2 ${
+              kpis.pendingAlerts.length > 0
+                ? 'text-amber-600 dark:text-amber-400'
+                : 'text-emerald-600 dark:text-emerald-400'
+            }`}
+          >
+            {kpis.pendingAlerts.length}
+          </div>
+          <div className="text-xs text-slate-500 dark:text-[#94A3B8] mt-1">
+            {recentAlerts.length} ativo(s) no painel
+          </div>
+        </div>
+      </section>
+
+      {/* Tabela limpa de Alunos + Bloco lateral compacto de Alertas Recentes */}
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_316px] gap-6 items-start">
+        <section className="min-w-0 bg-white dark:bg-[#111827] border border-slate-200 dark:border-white/[0.08] rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:shadow-none overflow-visible">
+          <div className="px-4 sm:px-6 py-4 border-b border-slate-200 dark:border-white/[0.08] flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <h3 className="text-sm font-bold text-[#0F172A] dark:text-[#F8FAFC]">Alunos</h3>
+              <p className="text-xs text-[#475569] dark:text-[#94A3B8] truncate">
+                Resumo de média, faltas e ações individuais
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('students')}
+              className="text-xs font-semibold text-[#241EA8] dark:text-[#7C86FF] hover:underline inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              Ver todos
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          {studentRows.length === 0 ? (
+            <div className="p-10 text-center space-y-2">
+              <p className="text-sm font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
+                Nenhum aluno encontrado
+              </p>
+              <p className="text-xs text-[#475569] dark:text-[#94A3B8]">
+                Ajuste a busca ou cadastre um novo estudante para começar.
+              </p>
+            </div>
+          ) : (
+            <div className="w-full">
+              {/* Cabeçalho alinhado sem rolagem horizontal */}
+              <div className="px-3.5 sm:px-5 py-2.5 border-b border-slate-200 dark:border-white/[0.06] flex items-center justify-between gap-2 sm:gap-4 text-[11px] font-semibold text-slate-500 dark:text-[#94A3B8]">
+                <span className="flex-1 min-w-0">Estudante</span>
+                <div className="shrink-0 flex items-center gap-2.5 sm:gap-5">
+                  <span className="w-12 sm:w-16 text-right">Média</span>
+                  <span className="w-10 sm:w-12 text-right">Faltas</span>
+                  <span className="w-10 text-right">
+                    <span className="sr-only">Ações</span>
+                  </span>
+                </div>
+              </div>
+
+              <div className="divide-y divide-slate-100 dark:divide-white/[0.06]">
+                {studentRows.map(({ student, averagePct, absences }) => {
+                  const cleanName = student.fullName.replace(' (Demo)', '');
+                  return (
+                    <div
+                      key={student.id}
+                      className="px-3.5 sm:px-5 py-3.5 flex items-center justify-between gap-2 sm:gap-4 w-full hover:bg-slate-50/70 dark:hover:bg-[#1B2436]/40 color-transition last:rounded-b-2xl"
+                    >
+                      <div className="flex-1 min-w-0 flex items-center gap-2.5 sm:gap-3">
+                        <div className="w-9 h-9 rounded-full bg-[#241EA8]/10 dark:bg-[#3B49DF]/20 text-[#241EA8] dark:text-[#8C95FF] font-semibold text-xs flex items-center justify-center shrink-0">
+                          {getInitials(cleanName)}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-sm font-semibold text-[#0F172A] dark:text-[#F8FAFC] truncate">
+                            {cleanName}
+                          </div>
+                          <div className="text-[11px] sm:text-xs font-mono text-slate-500 dark:text-[#94A3B8] truncate">
+                            {student.studentCode}
+                            {!student.reportPublished && ' · Rascunho'}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="shrink-0 flex items-center gap-2.5 sm:gap-5">
+                        <span
+                          className={`w-12 sm:w-16 text-right font-mono text-xs sm:text-sm font-bold tabular-nums whitespace-nowrap ${semanticPerformanceTextClass(
+                            averagePct
+                          )}`}
+                        >
+                          {averagePct !== null ? `${averagePct}%` : '—'}
+                        </span>
+
+                        <span
+                          className={`w-10 sm:w-12 text-right font-mono text-xs sm:text-sm font-semibold tabular-nums whitespace-nowrap ${
+                            absences > 0
+                              ? 'text-red-600 dark:text-red-400'
+                              : 'text-slate-600 dark:text-[#94A3B8]'
+                          }`}
+                        >
+                          {absences}
+                        </span>
+
+                        <RowActionsMenu
+                          label={`Ações para ${cleanName}`}
+                          isOpen={openMenuId === student.id}
+                          onToggle={() =>
+                            setOpenMenuId((prev) => (prev === student.id ? null : student.id))
+                          }
+                          onClose={() => setOpenMenuId(null)}
+                          items={[
+                            {
+                              id: 'report',
+                              label: 'Ver Relatório',
+                              icon: <Eye className="w-4 h-4 text-[#241EA8] dark:text-[#7C86FF]" />,
+                              onClick: () => {
+                                if (onPreviewStudent) {
+                                  onPreviewStudent(student.id);
+                                } else {
+                                  onSelectStudent(student.id);
+                                  onNavigate('individual_reports');
+                                }
+                              },
+                            },
+                            {
+                              id: 'absence',
+                              label: 'Lançar Falta',
+                              icon: <CalendarX2 className="w-4 h-4 text-red-500" />,
+                              onClick: () => {
+                                setAbsenceStudent(student);
+                                setAttStatus('Falta');
+                                setAttContent('');
+                                setAttObs('');
+                              },
+                            },
+                            {
+                              id: 'access',
+                              label: 'Acesso / Login',
+                              icon: <KeyRound className="w-4 h-4 text-slate-500 dark:text-slate-300" />,
+                              onClick: () => openEditAccessDrawer(student),
+                            },
+                          ]}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* Bloco lateral compacto: Alertas Recentes */}
+        <section className="min-w-0 bg-white dark:bg-[#111827] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-5 sm:p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:shadow-none space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                Alertas Recentes
+              </h3>
+              <p className="text-xs text-[#475569] dark:text-[#94A3B8]">
+                Prioridades automáticas da turma
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('alerts')}
+              className="text-xs font-semibold text-[#241EA8] dark:text-[#7C86FF] hover:underline cursor-pointer shrink-0"
+            >
+              Abrir todos
+            </button>
+          </div>
+
+          {recentAlerts.length === 0 ? (
+            <div className="py-8 text-center text-xs text-[#475569] dark:text-[#94A3B8]">
+              Nenhum alerta pendente no momento.
+            </div>
+          ) : (
+            <div className="divide-y divide-slate-100 dark:divide-white/[0.06]">
+              {recentAlerts.map((al) => {
+                const st = state.students.find((s) => s.id === al.studentId);
+                return (
+                  <button
+                    key={al.id}
+                    type="button"
+                    onClick={() => {
+                      onSelectStudent(al.studentId);
+                      onNavigate('alerts');
+                    }}
+                    className="w-full text-left py-3 first:pt-0 last:pb-0 flex items-start gap-3 hover:opacity-80 cursor-pointer"
+                  >
+                    <AlertTriangle
+                      className={`w-4 h-4 shrink-0 mt-0.5 ${
+                        al.severity === 'Crítica' ? 'text-red-500' : 'text-amber-500'
+                      }`}
+                    />
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-[#0F172A] dark:text-[#F8FAFC] truncate">
+                        {st?.fullName.replace(' (Demo)', '') ?? 'Aluno'} · {al.alertType}
+                      </div>
+                      <p className="text-xs text-[#475569] dark:text-[#94A3B8] line-clamp-2 mt-0.5">
+                        {al.description}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      </div>
+
+      {/* Slide-over: Novo Aluno ou Editar Acesso */}
+      <SlideOverDrawer
+        open={studentDrawerOpen}
+        onClose={() => setStudentDrawerOpen(false)}
+        title={editingStudent ? 'Editar Acesso do Aluno' : 'Cadastrar Novo Aluno'}
+        subtitle={
+          editingStudent
+            ? `Código individual: ${editingStudent.studentCode}`
+            : `Próximo código automático: ${generateNextStudentCode(state.students)}`
+        }
+      >
+        <form id="quick-student-form" onSubmit={handleSaveStudent} className="space-y-4">
+          <div>
+            <label htmlFor="ov-st-name" className="block text-xs font-semibold mb-1.5">
+              Nome completo *
+            </label>
+            <input
+              id="ov-st-name"
+              type="text"
+              required
+              value={fullName}
+              onChange={(e) => setFullName(e.target.value)}
+              placeholder="Ex.: Mariana Costa Silva"
+              className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#1B2436] text-sm"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="ov-st-email" className="block text-xs font-semibold mb-1.5">
+              E-mail de acesso *
+            </label>
+            <input
+              id="ov-st-email"
+              type="email"
+              required
+              value={loginEmail}
+              onChange={(e) => setLoginEmail(e.target.value)}
+              placeholder="aluno@plataformaexcelencia.edu.br"
+              className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#1B2436] text-sm"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="ov-st-pass" className="block text-xs font-semibold mb-1.5">
+              Senha individual
+            </label>
+            <div className="flex gap-2">
+              <input
+                id="ov-st-pass"
+                type="text"
+                value={demoPassword}
+                onChange={(e) => setDemoPassword(e.target.value)}
+                className="flex-1 min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#1B2436] text-sm font-mono"
+              />
+              <button
+                type="button"
+                onClick={() => setDemoPassword(generateStudentPassword())}
+                aria-label="Gerar nova senha"
+                className="min-h-[44px] min-w-[44px] rounded-xl border border-slate-200 dark:border-white/[0.08] bg-slate-50 dark:bg-[#1B2436] inline-flex items-center justify-center cursor-pointer"
+              >
+                <RefreshCw className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="ov-st-course" className="block text-xs font-semibold mb-1.5">
+                Curso pretendido
+              </label>
+              <input
+                id="ov-st-course"
+                type="text"
+                value={targetCourse}
+                onChange={(e) => setTargetCourse(e.target.value)}
+                placeholder="Ex.: Medicina"
+                className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#1B2436] text-sm"
+              />
+            </div>
+            <div>
+              <label htmlFor="ov-st-inst" className="block text-xs font-semibold mb-1.5">
+                Instituição
+              </label>
+              <input
+                id="ov-st-inst"
+                type="text"
+                value={targetInstitution}
+                onChange={(e) => setTargetInstitution(e.target.value)}
+                placeholder="Ex.: USP / UNICAMP"
+                className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#1B2436] text-sm"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label htmlFor="ov-st-status" className="block text-xs font-semibold mb-1.5">
+              Situação da matrícula
+            </label>
+            <select
+              id="ov-st-status"
+              value={status}
+              onChange={(e) => setStatus(e.target.value as StudentStatus)}
+              className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#1B2436] text-sm"
+            >
+              <option value="active">Ativo</option>
+              <option value="inactive">Inativo</option>
+              <option value="blocked">Bloqueado</option>
+              <option value="archived">Arquivado</option>
+            </select>
+          </div>
+
+          <label className="flex items-center justify-between gap-3 p-3.5 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-slate-50/70 dark:bg-[#090E1A]/50 cursor-pointer">
+            <div>
+              <div className="text-xs font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
+                {reportPublished ? 'Publicado para o aluno' : 'Rascunho privado'}
+              </div>
+              <div className="text-[11px] text-[#475569] dark:text-[#94A3B8]">
+                Controla se o estudante visualiza seu relatório no portal
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={reportPublished}
+              onChange={(e) => setReportPublished(e.target.checked)}
+              className="w-5 h-5 accent-[#241EA8]"
+            />
+          </label>
+
+          {formError && (
+            <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/40 text-xs text-red-700 dark:text-red-300">
+              {formError}
+            </div>
+          )}
+
+          <div className="pt-2 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setStudentDrawerOpen(false)}
+              className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-white/[0.08] text-xs font-semibold cursor-pointer"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              className="min-h-[44px] px-5 py-2 rounded-xl bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] text-white text-xs font-semibold cursor-pointer"
+            >
+              {editingStudent ? 'Salvar Alterações' : 'Confirmar Cadastro'}
+            </button>
+          </div>
+        </form>
+      </SlideOverDrawer>
+
+      {/* Slide-over: Lançar Falta / Aula Rápida */}
+      <SlideOverDrawer
+        open={Boolean(absenceStudent)}
+        onClose={() => setAbsenceStudent(null)}
+        title="Registrar Frequência"
+        subtitle={
+          absenceStudent
+            ? `${absenceStudent.fullName.replace(' (Demo)', '')} · ${absenceStudent.studentCode}`
+            : ''
+        }
+      >
+        <form onSubmit={handleSaveQuickAttendance} className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="qa-status" className="block text-xs font-semibold mb-1.5">
+                Situação
+              </label>
+              <select
+                id="qa-status"
+                value={attStatus}
+                onChange={(e) => setAttStatus(e.target.value as AttendanceStatus)}
+                className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#1B2436] text-sm"
+              >
+                <option value="Falta">Falta (não justificada)</option>
+                <option value="Falta Justificada">Falta Justificada</option>
+                <option value="Doença">Doença</option>
+                <option value="Presença">Presença</option>
+                <option value="Atraso">Atraso</option>
+              </select>
+            </div>
+            <div>
+              <label htmlFor="qa-date" className="block text-xs font-semibold mb-1.5">
+                Data
+              </label>
+              <input
+                id="qa-date"
+                type="date"
+                value={attDate}
+                onChange={(e) => setAttDate(e.target.value)}
+                className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#1B2436] text-sm"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label htmlFor="qa-sub" className="block text-xs font-semibold mb-1.5">
+              Disciplina
+            </label>
+            <select
+              id="qa-sub"
+              value={attSubjectId}
+              onChange={(e) => setAttSubjectId(e.target.value)}
+              className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#1B2436] text-sm"
+            >
+              {state.subjects.map((sub) => (
+                <option key={sub.id} value={sub.id}>
+                  {sub.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor="qa-cont" className="block text-xs font-semibold mb-1.5">
+              Conteúdo ministrado *
+            </label>
+            <input
+              id="qa-cont"
+              type="text"
+              required
+              value={attContent}
+              onChange={(e) => setAttContent(e.target.value)}
+              placeholder="Ex.: Revisão de Funções e Logaritmos"
+              className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#1B2436] text-sm"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="qa-obs" className="block text-xs font-semibold mb-1.5">
+              Observação / Reposição
+            </label>
+            <textarea
+              id="qa-obs"
+              rows={2}
+              value={attObs}
+              onChange={(e) => setAttObs(e.target.value)}
+              placeholder="Orientações de reposição para o aluno"
+              className="w-full px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#1B2436] text-sm"
+            />
+          </div>
+
+          <div className="pt-2 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setAbsenceStudent(null)}
+              className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-white/[0.08] text-xs font-semibold cursor-pointer"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              className="min-h-[44px] px-5 py-2 rounded-xl bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] text-white text-xs font-semibold cursor-pointer"
+            >
+              Salvar na aba do aluno
+            </button>
+          </div>
+        </form>
+      </SlideOverDrawer>
+    </div>
+  );
+}

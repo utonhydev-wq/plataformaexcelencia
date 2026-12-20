@@ -1,0 +1,171 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-brand-600: #241EA8;
+  --color-brand-700: #19147A;
+  --color-brand-dark: #3B49DF;
+  --color-brand-dark-hover: #4F5CEB;
+
+  --color-stripe-green: #22C55E;
+  --color-stripe-magenta: #EC4899;
+  --color-stripe-amber: #F59E0B;
+  --color-stripe-cyan: #06B6D4;
+
+  --color-canvas-light: #F8FAFC;
+  --color-surface-light: #FFFFFF;
+  --color-canvas-dark: #090E1A;
+  --color-surface-dark: #111827;
+  --color-input-dark: #1B2436;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    overflow-x: clip;
+    scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    min-height: 100dvh;
+    overflow-x: clip;
+    background-color: #F8FAFC;
+    color: #0F172A;
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .dark body {
+    background-color: #090E1A;
+    color: #F8FAFC;
+  }
+
+  button,
+  a,
+  select,
+  input,
+  textarea,
+  summary,
+  [role="button"],
+  [role="menuitem"] {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* Evita zoom automático no iOS Safari em campos de formulário */
+  @media (max-width: 767px) {
+    input,
+    select,
+    textarea {
+      font-size: 16px !important;
+    }
+  }
+
+  /* Números tabulares em métricas, notas e tabelas */
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Foco acessível com identidade institucional Índigo Real */
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid #241EA8;
+    outline-offset: -1px;
+    border-color: #241EA8;
+  }
+
+  .dark input:focus-visible,
+  .dark select:focus-visible,
+  .dark textarea:focus-visible {
+    outline: 2px solid #3B49DF;
+    border-color: #3B49DF;
+  }
+
+  input[type="range"] {
+    accent-color: #241EA8;
+  }
+
+  .dark input[type="range"] {
+    accent-color: #3B49DF;
+  }
+}
+
+/* Transições leves em GPU (nunca transition: all) */
+.gpu-transition {
+  transition-property: transform, opacity;
+  transition-duration: 180ms;
+  transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.color-transition {
+  transition-property: color, background-color, border-color;
+  transition-duration: 150ms;
+  transition-timing-function: ease-out;
+}
+
+@keyframes splash-enter {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.splash-enter {
+  animation: splash-enter 420ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Estilização institucional para impressão / exportação PDF */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #0F172A !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  .print-break-before {
+    break-before: page;
+    page-break-before: always;
+  }
+
+  .print-avoid-break {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}

@@ -1,0 +1,76 @@
+import React, { useEffect } from 'react';
+import { X } from 'lucide-react';
+
+export function SlideOverDrawer({
+  open,
+  onClose,
+  title,
+  subtitle,
+  children,
+  footer,
+  widthClass = 'max-w-xl',
+}: {
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  subtitle?: string;
+  children: React.ReactNode;
+  footer?: React.ReactNode;
+  widthClass?: string;
+}) {
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
+
+  if (!open) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-[60] flex justify-end no-print"
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+    >
+      <div
+        className="fixed inset-0 bg-slate-950/65"
+        onClick={onClose}
+        aria-hidden="true"
+      />
+      <div
+        className={`relative z-10 w-full ${widthClass} bg-white dark:bg-[#111827] border-l border-slate-200 dark:border-white/[0.08] shadow-2xl flex flex-col h-[100dvh] max-h-[100dvh] pt-[env(safe-area-inset-top)]`}
+      >
+        <div className="px-5 sm:px-6 py-4 border-b border-slate-200 dark:border-white/[0.08] flex items-start justify-between gap-4 shrink-0">
+          <div className="min-w-0">
+            <h3 className="text-base font-bold text-[#0F172A] dark:text-[#F8FAFC] truncate">
+              {title}
+            </h3>
+            {subtitle && (
+              <p className="text-xs text-slate-500 dark:text-[#94A3B8] mt-0.5">{subtitle}</p>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Fechar painel"
+            className="min-h-[44px] min-w-[44px] -mr-2 -mt-1 inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-[#94A3B8] hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#1B2436] color-transition cursor-pointer shrink-0"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-5 space-y-5">{children}</div>
+
+        {footer && (
+          <div className="px-5 sm:px-6 py-4 border-t border-slate-200 dark:border-white/[0.08] bg-slate-50/80 dark:bg-[#090E1A]/60 shrink-0 pb-[max(1rem,env(safe-area-inset-bottom))]">
+            {footer}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
