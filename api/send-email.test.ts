@@ -80,7 +80,7 @@ test('renderEmailTemplate builds all 4 branded templates safely with official em
   assert.ok(welcome.html.includes('#3B49DF'));
   assert.ok(
     welcome.html.includes(
-      '<img src="https://plataformaexcelencia.vercel.app/email-logo.png?v=2" alt="Plataforma Excelência" width="210" style="display:block;margin:0 auto;max-width:210px;height:auto;border:0;" />'
+      '<img src="https://plataformaexcelencia.vercel.app/email-logo.png" alt="Plataforma Excelência" width="210" style="display:block;margin:0 auto;max-width:210px;height:auto;border:0;" />'
     )
   );
   assert.ok(!welcome.html.includes('<svg'));
@@ -100,7 +100,7 @@ test('renderEmailTemplate builds all 4 branded templates safely with official em
     portalUrl
   );
   assert.ok(report.subject.includes('Abril / 2027'));
-  assert.ok(report.html.includes('https://plataformaexcelencia.vercel.app/email-logo.png?v=2'));
+  assert.ok(report.html.includes('https://plataformaexcelencia.vercel.app/email-logo.png'));
   assert.ok(report.html.includes('Acessar Portal'));
   assert.ok(report.html.includes('Abril / 2027'));
 
