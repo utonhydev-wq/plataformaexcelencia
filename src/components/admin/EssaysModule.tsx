@@ -18,6 +18,7 @@ import {
   FileText,
   Image as ImageIcon,
   ListOrdered,
+  Mail,
   Pencil,
   Plus,
   Scale,
@@ -29,13 +30,16 @@ import {
 import { COMPETENCY_META, ESSAY_DIAGNOSTIC_CRITERIA } from '../../data/curriculumCatalog';
 import { deleteEssayAsset, uploadEssayAsset } from '../../lib/firebase';
 import { usePortal } from '../../services/dataStore';
+import { sendPortalEmailNotification } from '../../services/emailService';
 import type { Essay } from '../../types/academic';
 import { calculateEssayDelayDays, calculateEssayTotalScore } from '../../utils/academicMetrics';
 import {
   EmptyChartState,
+  PORTAL_TOOLTIP_PROPS,
   PortalChartTooltip,
   semanticPerformanceColor,
   semanticPerformanceTextClass,
+  useChartAnimationProps,
 } from '../common/ChartPrimitives';
 import { ImageLightbox } from '../common/ImageLightbox';
 import { RowActionsMenu } from '../common/RowActionsMenu';
@@ -48,6 +52,7 @@ const CARD_CLASS =
 
 export function EssaysModule({ selectedStudentId }: { selectedStudentId: string }) {
   const { state, addOrUpdateEssay, toggleEssayPublish, deleteEssay, notify } = usePortal();
+  const chartAnim = useChartAnimationProps();
   const [subTab, setSubTab] = useState<'analytics' | 'tribunal' | 'diagnostics' | 'gallery'>(
     'analytics'
   );
@@ -71,10 +76,10 @@ export function EssaysModule({ selectedStudentId }: { selectedStudentId: string 
   const [draftEssayId, setDraftEssayId] = useState<string>(() => `es-${Date.now()}`);
   const [studentId, setStudentId] = useState(defaultSt);
   const [theme, setTheme] = useState('');
-  const [sentAt, setSentAt] = useState('2026-05-01T09:00');
-  const [dueAt, setDueAt] = useState('2026-05-08T23:59');
-  const [submittedAt, setSubmittedAt] = useState('2026-05-08T18:30');
-  const [correctedAt, setCorrectedAt] = useState('2026-05-10T15:00');
+  const [sentAt, setSentAt] = useState('2027-05-01T09:00');
+  const [dueAt, setDueAt] = useState('2027-05-08T23:59');
+  const [submittedAt, setSubmittedAt] = useState('2027-05-08T18:30');
+  const [correctedAt, setCorrectedAt] = useState('2027-05-10T15:00');
   const [completionMinutes, setCompletionMinutes] = useState('95');
   const [isDelivered, setIsDelivered] = useState(true);
   const [isAnnulled, setIsAnnulled] = useState(false);
@@ -108,6 +113,7 @@ export function EssaysModule({ selectedStudentId }: { selectedStudentId: string 
   const [correctionFileUrl, setCorrectionFileUrl] = useState<string | undefined>(undefined);
   const [correctionStoragePath, setCorrectionStoragePath] = useState<string | undefined>(undefined);
   const [isPublished, setIsPublished] = useState(true);
+  const [notifyByEmail, setNotifyByEmail] = useState(true);
 
   const availableMonths = useMemo(() => {
     const set = new Set<string>();
@@ -219,10 +225,10 @@ export function EssaysModule({ selectedStudentId }: { selectedStudentId: string 
     setDraftEssayId(`es-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
     setStudentId(selectedStudentId !== 'all' ? selectedStudentId : state.students[0]?.id ?? '');
     setTheme('');
-    setSentAt('2026-05-01T09:00');
-    setDueAt('2026-05-08T23:59');
-    setSubmittedAt('2026-05-08T18:30');
-    setCorrectedAt('2026-05-10T15:00');
+    setSentAt('2027-05-01T09:00');
+    setDueAt('2027-05-08T23:59');
+    setSubmittedAt('2027-05-08T18:30');
+    setCorrectedAt('2027-05-10T15:00');
     setCompletionMinutes('95');
     setIsDelivered(true);
     setIsAnnulled(false);
@@ -248,6 +254,7 @@ export function EssaysModule({ selectedStudentId }: { selectedStudentId: string 
     setCorrectionFileUrl(undefined);
     setCorrectionStoragePath(undefined);
     setIsPublished(true);
+    setNotifyByEmail(true);
     setUploadError(null);
   };
 
@@ -290,6 +297,7 @@ export function EssaysModule({ selectedStudentId }: { selectedStudentId: string 
     setCorrectionStoragePath(e.correctionStoragePath);
     setDraftEssayId(e.id);
     setIsPublished(e.isPublished);
+    setNotifyByEmail(true);
     setUploadError(null);
     setDrawerOpen(true);
   };
@@ -348,10 +356,24 @@ export function EssaysModule({ selectedStudentId }: { selectedStudentId: string 
     const sid = selectedStudentId !== 'all' ? selectedStudentId : studentId;
     if (!sid || !theme.trim()) return;
 
+    const trimmedTheme = theme.trim();
+    const totalScore = calculateEssayTotalScore({
+      c1Score,
+      c2Score,
+      c3Score,
+      c4Score,
+      c5Score,
+      isDelivered,
+      isAnnulled,
+      isBlank,
+    });
+    const targetStudent = state.students.find((s) => s.id === sid);
+    const shouldNotify = isPublished && notifyByEmail && Boolean(targetStudent?.loginEmail);
+
     addOrUpdateEssay({
       id: editingId ?? draftEssayId,
       studentId: sid,
-      theme: theme.trim(),
+      theme: trimmedTheme,
       sentAt,
       dueAt,
       submittedAt: isDelivered && submittedAt ? submittedAt : null,
@@ -388,6 +410,33 @@ export function EssaysModule({ selectedStudentId }: { selectedStudentId: string 
         ? 'Redação salva e publicada para o aluno'
         : 'Redação salva como rascunho privado'
     );
+    if (shouldNotify && targetStudent) {
+      const compsSnapshot = {
+        c1: c1Score,
+        c2: c2Score,
+        c3: c3Score,
+        c4: c4Score,
+        c5: c5Score,
+      };
+      void sendPortalEmailNotification({
+        type: 'essay_graded',
+        to: targetStudent.loginEmail,
+        studentName: targetStudent.fullName,
+        essayTheme: trimmedTheme,
+        essayScore: totalScore,
+        essayMaxScore: 1000,
+        essayCompetencies: compsSnapshot,
+      }).then((mailRes) => {
+        if (mailRes.ok) {
+          notify(`Notificação da redação enviada para ${targetStudent.loginEmail}`);
+        } else {
+          notify(
+            `Redação salva, mas o e-mail não foi enviado: ${mailRes.error ?? 'erro SMTP.'}`,
+            'error'
+          );
+        }
+      });
+    }
     setDrawerOpen(false);
     resetForm();
   };
@@ -546,8 +595,11 @@ export function EssaysModule({ selectedStudentId }: { selectedStudentId: string 
                         <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.18)" />
                         <XAxis dataKey="name" tick={{ fontSize: 11 }} />
                         <YAxis domain={[0, 1000]} tick={{ fontSize: 11 }} />
-                        <Tooltip content={<PortalChartTooltip unit=" pts" showDeltaKey="deltaNota" />} />
-                        <Bar dataKey="nota" name="Nota ENEM" radius={[6, 6, 0, 0]}>
+                        <Tooltip
+                          {...PORTAL_TOOLTIP_PROPS}
+                          content={<PortalChartTooltip unit=" pts" showDeltaKey="deltaNota" />}
+                        />
+                        <Bar dataKey="nota" name="Nota ENEM" radius={[6, 6, 0, 0]} {...chartAnim}>
                           {analytics.monthlyBars.map((entry, i) => (
                             <Cell key={i} fill={semanticPerformanceColor(entry.pct)} />
                           ))}
@@ -573,8 +625,8 @@ export function EssaysModule({ selectedStudentId }: { selectedStudentId: string 
                         <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.18)" />
                         <XAxis dataKey="name" tick={{ fontSize: 11 }} />
                         <YAxis domain={[0, 200]} tick={{ fontSize: 11 }} />
-                        <Tooltip content={<PortalChartTooltip unit=" pts" />} />
-                        <Bar dataKey="media" name="Média" radius={[6, 6, 0, 0]}>
+                        <Tooltip {...PORTAL_TOOLTIP_PROPS} content={<PortalChartTooltip unit=" pts" />} />
+                        <Bar dataKey="media" name="Média" radius={[6, 6, 0, 0]} {...chartAnim}>
                           {analytics.compBars.map((entry, i) => (
                             <Cell key={i} fill={entry.fill} />
                           ))}
@@ -600,8 +652,11 @@ export function EssaysModule({ selectedStudentId }: { selectedStudentId: string 
                         <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.18)" />
                         <XAxis dataKey="name" tick={{ fontSize: 11 }} />
                         <YAxis tick={{ fontSize: 11 }} />
-                        <Tooltip content={<PortalChartTooltip unit=" min" showDeltaKey="deltaTempo" />} />
-                        <Bar dataKey="tempo" name="Tempo" fill="#3B49DF" radius={[6, 6, 0, 0]} />
+                        <Tooltip
+                          {...PORTAL_TOOLTIP_PROPS}
+                          content={<PortalChartTooltip unit=" min" showDeltaKey="deltaTempo" />}
+                        />
+                        <Bar dataKey="tempo" name="Tempo" fill="#3B49DF" radius={[6, 6, 0, 0]} {...chartAnim} />
                       </BarChart>
                     </ResponsiveContainer>
                   </div>
@@ -624,7 +679,10 @@ export function EssaysModule({ selectedStudentId }: { selectedStudentId: string 
                       <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.18)" />
                       <XAxis dataKey="name" tick={{ fontSize: 12 }} />
                       <YAxis domain={[0, 1000]} tick={{ fontSize: 12 }} />
-                      <Tooltip content={<PortalChartTooltip unit=" pts" showDeltaKey="deltaNota" />} />
+                      <Tooltip
+                        {...PORTAL_TOOLTIP_PROPS}
+                        content={<PortalChartTooltip unit=" pts" showDeltaKey="deltaNota" />}
+                      />
                       <Line
                         type="monotone"
                         dataKey="nota"
@@ -632,6 +690,7 @@ export function EssaysModule({ selectedStudentId }: { selectedStudentId: string 
                         stroke="#3B49DF"
                         strokeWidth={2.5}
                         dot={{ r: 5, fill: '#3B49DF' }}
+                        {...chartAnim}
                       />
                     </LineChart>
                   </ResponsiveContainer>
@@ -926,8 +985,8 @@ export function EssaysModule({ selectedStudentId }: { selectedStudentId: string 
                       <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.18)" />
                       <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11 }} />
                       <YAxis type="category" dataKey="name" width={165} tick={{ fontSize: 11 }} />
-                      <Tooltip content={<PortalChartTooltip unit=" ocorr." />} />
-                      <Bar dataKey="ocorrencias" name="Ocorrências" radius={[0, 6, 6, 0]}>
+                      <Tooltip {...PORTAL_TOOLTIP_PROPS} content={<PortalChartTooltip unit=" ocorr." />} />
+                      <Bar dataKey="ocorrencias" name="Ocorrências" radius={[0, 6, 6, 0]} {...chartAnim}>
                         {diagnosticChartData.map((d, i) => (
                           <Cell key={i} fill={d.color} />
                         ))}
@@ -1041,34 +1100,56 @@ export function EssaysModule({ selectedStudentId }: { selectedStudentId: string 
         subtitle={`Nota calculada: ${computedPreviewTotal}/1000 · Atraso: ${computedPreviewDelay} dia(s)`}
         widthClass="max-w-2xl"
         footer={
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <button
-              type="button"
-              onClick={() => setIsPublished((v) => !v)}
-              className={`min-h-[44px] px-3.5 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-2 cursor-pointer ${
+          <div className="space-y-3">
+            <label
+              className={`inline-flex items-center gap-2 text-xs select-none ${
                 isPublished
-                  ? 'border-emerald-300 dark:border-emerald-800/70 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300'
-                  : 'border-slate-300 dark:border-white/[0.1] bg-slate-100 dark:bg-[#1B2436] text-slate-700 dark:text-slate-300'
+                  ? 'text-slate-700 dark:text-slate-200 cursor-pointer'
+                  : 'text-slate-400 dark:text-slate-500 cursor-not-allowed'
               }`}
             >
-              {isPublished ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
-              {isPublished ? 'Publicado para o aluno' : 'Rascunho privado'}
-            </button>
-            <div className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={isPublished && notifyByEmail}
+                disabled={!isPublished}
+                onChange={(e) => setNotifyByEmail(e.target.checked)}
+                className="w-4 h-4 accent-[#3B49DF]"
+              />
+              <Mail className="w-3.5 h-3.5 text-[#241EA8] dark:text-[#818CF8]" />
+              <span>
+                Notificar aluno por e-mail
+                {!isPublished && ' (disponível quando publicada)'}
+              </span>
+            </label>
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <button
                 type="button"
-                onClick={() => setDrawerOpen(false)}
-                className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#1B2436] cursor-pointer"
+                onClick={() => setIsPublished((v) => !v)}
+                className={`min-h-[44px] px-3.5 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-2 cursor-pointer ${
+                  isPublished
+                    ? 'border-emerald-300 dark:border-emerald-800/70 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300'
+                    : 'border-slate-300 dark:border-white/[0.1] bg-slate-100 dark:bg-[#1B2436] text-slate-700 dark:text-slate-300'
+                }`}
               >
-                Cancelar
+                {isPublished ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
+                {isPublished ? 'Publicado para o aluno' : 'Rascunho privado'}
               </button>
-              <button
-                type="submit"
-                form="essay-drawer-form"
-                className="min-h-[44px] px-5 py-2 rounded-xl bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] text-white text-sm font-semibold cursor-pointer"
-              >
-                {editingId ? 'Salvar Alterações' : 'Salvar Redação'}
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setDrawerOpen(false)}
+                  className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#1B2436] cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  form="essay-drawer-form"
+                  className="min-h-[44px] px-5 py-2 rounded-xl bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] text-white text-sm font-semibold cursor-pointer"
+                >
+                  {editingId ? 'Salvar Alterações' : 'Salvar Redação'}
+                </button>
+              </div>
             </div>
           </div>
         }
@@ -1419,7 +1500,7 @@ export function EssaysModule({ selectedStudentId }: { selectedStudentId: string 
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto pr-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto overflow-x-hidden pr-1">
               {ESSAY_DIAGNOSTIC_CRITERIA[activeComp].map((crit) => {
                 const mapGetter = {
                   c1: diagnosticsC1,

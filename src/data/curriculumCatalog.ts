@@ -376,7 +376,7 @@ export const INITIAL_SUBJECTS: Subject[] = [
 ];
 
 /**
- * Critérios oficiais de diagnóstico ENEM (C1 a C5) conforme o Relatório 2026 da Plataforma Excelência.
+ * Critérios oficiais de diagnóstico ENEM (C1 a C5) conforme o Relatório 2027 da Plataforma Excelência.
  */
 export const ESSAY_DIAGNOSTIC_CRITERIA = {
   c1: [

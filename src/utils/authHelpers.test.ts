@@ -17,18 +17,23 @@ test('normalizeEmail and isValidEmailAddress sanitize and validate email inputs'
   assert.equal(isValidEmailAddress(''), false);
 });
 
-test('resolveStudentAuthEmail preserves real email addresses and converts student access codes', () => {
+test('resolveStudentAuthEmail preserves real email addresses and converts 2027 and legacy 2026 student codes', () => {
   assert.equal(
     resolveStudentAuthEmail('  Clara.Mendes@Exemplo.com '),
     'clara.mendes@exemplo.com'
   );
   assert.equal(
-    resolveStudentAuthEmail('PE-2026-0001'),
-    'pe-2026-0001@alunos.plataformaexcelencia.app'
+    resolveStudentAuthEmail('PE-2027-0001'),
+    'pe-2027-0001@alunos.plataformaexcelencia.app'
   );
   assert.equal(
-    resolveStudentAuthEmail('  pe-2026-0042  '),
-    'pe-2026-0042@alunos.plataformaexcelencia.app'
+    resolveStudentAuthEmail('  pe-2027-0042  '),
+    'pe-2027-0042@alunos.plataformaexcelencia.app'
+  );
+  // Compatibilidade garantida com códigos legados de 2026 já salvos no banco
+  assert.equal(
+    resolveStudentAuthEmail('PE-2026-0001'),
+    'pe-2026-0001@alunos.plataformaexcelencia.app'
   );
   assert.equal(resolveStudentAuthEmail('   '), '');
 });

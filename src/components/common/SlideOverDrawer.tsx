@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
+import { useAnimatedPresence } from '../../utils/motionConfig';
 
 export function SlideOverDrawer({
   open,
@@ -19,6 +20,8 @@ export function SlideOverDrawer({
   footer?: React.ReactNode;
   widthClass?: string;
 }) {
+  const { shouldRender, isEntering } = useAnimatedPresence(open, 220);
+
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -28,7 +31,7 @@ export function SlideOverDrawer({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, onClose]);
 
-  if (!open) return null;
+  if (!shouldRender) return null;
 
   const drawerContent = (
     <div
@@ -38,12 +41,16 @@ export function SlideOverDrawer({
       aria-label={title}
     >
       <div
-        className="fixed inset-0 bg-slate-950/65"
+        className={`fixed inset-0 bg-slate-950/65 backdrop-fade ${
+          isEntering ? 'opacity-100' : 'opacity-0 pointer-events-none'
+        }`}
         onClick={onClose}
         aria-hidden="true"
       />
       <div
-        className={`relative z-10 w-full ${widthClass} bg-white dark:bg-[#111827] border-l border-slate-200 dark:border-white/[0.08] shadow-2xl flex flex-col h-[100dvh] max-h-[100dvh] pt-[env(safe-area-inset-top)]`}
+        className={`relative z-10 w-full ${widthClass} bg-white dark:bg-[#111827] border-l border-slate-200 dark:border-white/[0.08] shadow-2xl flex flex-col h-[100dvh] max-h-[100dvh] pt-[env(safe-area-inset-top)] drawer-panel ${
+          isEntering ? 'translate-x-0 opacity-100' : 'translate-x-full opacity-95'
+        }`}
       >
         <div className="px-5 sm:px-6 py-4 border-b border-slate-200 dark:border-white/[0.08] flex items-start justify-between gap-4 shrink-0">
           <div className="min-w-0">
@@ -58,13 +65,15 @@ export function SlideOverDrawer({
             type="button"
             onClick={onClose}
             aria-label="Fechar painel"
-            className="min-h-[44px] min-w-[44px] -mr-2 -mt-1 inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-[#94A3B8] hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#1B2436] color-transition cursor-pointer shrink-0"
+            className="min-h-[44px] min-w-[44px] -mr-2 -mt-1 inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-[#94A3B8] hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#1B2436] ui-press cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-5 space-y-5">{children}</div>
+        <div className="flex-1 overflow-y-auto overflow-x-hidden px-5 sm:px-6 py-5 space-y-5">
+          {children}
+        </div>
 
         {footer && (
           <div className="px-5 sm:px-6 py-4 border-t border-slate-200 dark:border-white/[0.08] bg-slate-50/80 dark:bg-[#090E1A]/60 shrink-0 pb-[max(1rem,env(safe-area-inset-bottom))]">

@@ -32,6 +32,7 @@ import {
 } from 'lucide-react';
 import { usePortal } from '../../services/dataStore';
 import type { AdminModuleId } from '../../types/academic';
+import { useAnimatedPresence, useScrollingIndicator } from '../../utils/motionConfig';
 import { BrandLogo } from '../common/BrandMark';
 import { PwaInstallButton } from '../common/PwaInstall';
 import { ThemeToggleButton } from '../common/ThemeToggle';
@@ -140,6 +141,8 @@ export function AdminWorkspace({
   const [activeModule, setActiveModule] = useState<AdminModuleId>('overview');
   const [selectedStudentId, setSelectedStudentId] = useState<string>('all');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const mobileDrawer = useAnimatedPresence(mobileMenuOpen, 220);
+  const sidebarScroll = useScrollingIndicator();
   // Apenas o grupo ativo fica aberto por padrão
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
     principal: true,
@@ -159,7 +162,13 @@ export function AdminWorkspace({
   };
 
   const renderSidebarNav = () => (
-    <nav aria-label="Menu administrativo" className="flex-1 overflow-y-auto px-3 py-4 space-y-3">
+    <nav
+      aria-label="Menu administrativo"
+      onScroll={sidebarScroll.onScroll}
+      className={`flex-1 overflow-y-auto overflow-x-hidden sidebar-scroll px-3 py-4 space-y-3 ${
+        sidebarScroll.isScrolling ? 'is-scrolling' : ''
+      }`}
+    >
       {ADMIN_NAV_GROUPS.map((group) => {
         const isOpen = Boolean(openGroups[group.id]);
         const hasActiveChild = group.items.some((i) => i.id === activeModule);
@@ -194,7 +203,7 @@ export function AdminWorkspace({
                       type="button"
                       onClick={() => handleSelectModule(item.id)}
                       aria-current={isActive ? 'page' : undefined}
-                      className={`w-full min-h-[40px] px-3 py-2 rounded-xl text-[13px] font-medium flex items-center justify-between gap-2 color-transition cursor-pointer ${
+                      className={`w-full min-h-[40px] px-3 py-2 rounded-xl text-[13px] font-medium flex items-center justify-between gap-2 ui-press cursor-pointer ${
                         isActive
                           ? 'bg-[#241EA8] dark:bg-[#3B49DF] text-white font-semibold shadow-xs'
                           : 'text-slate-600 dark:text-[#94A3B8] hover:text-[#0F172A] dark:hover:text-white hover:bg-slate-100/80 dark:hover:bg-[#1B2436]'
@@ -243,21 +252,27 @@ export function AdminWorkspace({
       </aside>
 
       {/* Drawer Mobile / Tablet (< 1024px) */}
-      {mobileMenuOpen && (
+      {mobileDrawer.shouldRender && (
         <div className="fixed inset-0 z-40 lg:hidden flex no-print" role="dialog" aria-modal="true" aria-label="Menu de navegação">
           <div
-            className="fixed inset-0 bg-slate-950/65"
+            className={`fixed inset-0 bg-slate-950/65 backdrop-fade ${
+              mobileDrawer.isEntering ? 'opacity-100' : 'opacity-0 pointer-events-none'
+            }`}
             onClick={() => setMobileMenuOpen(false)}
             aria-hidden="true"
           />
-          <aside className="relative w-[272px] max-w-[85vw] bg-white dark:bg-[#111827] border-r border-slate-200/80 dark:border-white/[0.08] flex flex-col h-[100dvh] pt-[env(safe-area-inset-top)] shadow-2xl z-10">
+          <aside
+            className={`relative w-[272px] max-w-[85vw] bg-white dark:bg-[#111827] border-r border-slate-200/80 dark:border-white/[0.08] flex flex-col h-[100dvh] pt-[env(safe-area-inset-top)] shadow-2xl z-10 drawer-panel ${
+              mobileDrawer.isEntering ? 'translate-x-0 opacity-100' : '-translate-x-full opacity-95'
+            }`}
+          >
             <div className="h-16 px-4 border-b border-slate-200/80 dark:border-white/[0.08] flex items-center justify-between gap-2 shrink-0">
               <BrandLogo size="sidebar" />
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(false)}
                 aria-label="Fechar menu"
-                className="min-h-[44px] min-w-[44px] -mr-1 inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-[#94A3B8] hover:text-slate-900 dark:hover:text-white cursor-pointer shrink-0"
+                className="min-h-[44px] min-w-[44px] -mr-1 inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-[#94A3B8] hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#1B2436] ui-press cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -281,7 +296,7 @@ export function AdminWorkspace({
               type="button"
               onClick={() => setMobileMenuOpen(true)}
               aria-label="Abrir menu lateral"
-              className="lg:hidden min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#111827] text-slate-700 dark:text-slate-200 cursor-pointer shrink-0"
+              className="lg:hidden min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#111827] text-slate-700 dark:text-slate-200 ui-press cursor-pointer shrink-0"
             >
               <Menu className="w-5 h-5" />
             </button>
@@ -323,7 +338,7 @@ export function AdminWorkspace({
               type="button"
               onClick={() => void logout()}
               aria-label="Encerrar sessão"
-              className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#111827] hover:bg-slate-50 dark:hover:bg-[#1B2436] text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 color-transition cursor-pointer whitespace-nowrap"
+              className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#111827] hover:bg-slate-50 dark:hover:bg-[#1B2436] text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 ui-press cursor-pointer whitespace-nowrap"
             >
               <LogOut className="w-4 h-4" />
               <span className="hidden sm:inline">Sair</span>
@@ -332,6 +347,7 @@ export function AdminWorkspace({
         </header>
 
         <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 min-w-0 pb-[max(2rem,env(safe-area-inset-bottom))]">
+          <div key={activeModule} className="view-enter">
           {activeModule === 'overview' && (
             <AdminOverviewModule
               selectedStudentId={selectedStudentId}
@@ -386,6 +402,7 @@ export function AdminWorkspace({
           {activeModule === 'exports' && <ExportsModule selectedStudentId={selectedStudentId} />}
           {activeModule === 'settings' && <SettingsModule />}
           {activeModule === 'audit_diary' && <AuditDiaryModule />}
+          </div>
         </main>
       </div>
     </div>

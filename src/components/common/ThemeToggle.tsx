@@ -56,7 +56,7 @@ export function ThemeToggleButton({
       onClick={onToggle}
       aria-label={dark ? 'Ativar tema claro' : 'Ativar tema escuro'}
       title={dark ? 'Alternar para tema claro' : 'Alternar para tema escuro'}
-      className="h-11 w-11 inline-flex items-center justify-center rounded-full border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#111827] text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-50 dark:hover:bg-[#1B2436] shadow-[0_1px_2px_rgba(15,23,42,0.04)] color-transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#241EA8] dark:focus-visible:outline-[#3B49DF] shrink-0"
+      className="h-11 w-11 inline-flex items-center justify-center rounded-full border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#111827] text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-50 dark:hover:bg-[#1B2436] shadow-[0_1px_2px_rgba(15,23,42,0.04)] ui-press cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#241EA8] dark:focus-visible:outline-[#3B49DF] shrink-0"
     >
       {dark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
     </button>

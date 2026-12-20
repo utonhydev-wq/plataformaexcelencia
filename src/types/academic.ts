@@ -89,7 +89,7 @@ export type PeriodFilter =
 
 export interface Student {
   id: string;
-  studentCode: string; // PE-2026-0001
+  studentCode: string; // PE-2027-0001
   fullName: string;
   loginEmail: string;
   /** Senha armazenada apenas em modo local (em produção via Firebase Authentication) */

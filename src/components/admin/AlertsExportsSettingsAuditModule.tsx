@@ -141,7 +141,7 @@ export function ExportsModule({ selectedStudentId }: { selectedStudentId: string
       s.targetInstitution,
       s.status,
     ]);
-    exportRowsCsv('Plataforma_Excelencia_Alunos_2026.csv', headers, rows);
+    exportRowsCsv('Plataforma_Excelencia_Alunos_2027.csv', headers, rows);
     recordAuditExport('Exportação CSV de Alunos');
     notify('Cadastro exportado em CSV');
   };
@@ -184,7 +184,7 @@ export function ExportsModule({ selectedStudentId }: { selectedStudentId: string
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-sm">
             {[
-              { key: 'cover', label: 'Capa Oficial 2026 (4 Faixas)' },
+              { key: 'cover', label: 'Capa Oficial 2027 (4 Faixas)' },
               { key: 'summary', label: 'Resumo Executivo de KPIs' },
               { key: 'essays', label: 'Redações ENEM (C1–C5)' },
               { key: 'subjects', label: 'Desempenho por Disciplina' },

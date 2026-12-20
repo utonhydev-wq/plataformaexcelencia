@@ -5,11 +5,13 @@ import {
   CalendarX2,
   Eye,
   KeyRound,
+  Mail,
   Plus,
   RefreshCw,
   Search,
 } from 'lucide-react';
 import { usePortal } from '../../services/dataStore';
+import { sendPortalEmailNotification } from '../../services/emailService';
 import type { AdminModuleId, AttendanceStatus, Student, StudentStatus } from '../../types/academic';
 import {
   calculateAcademicAverage,
@@ -17,7 +19,9 @@ import {
   generateNextStudentCode,
   generateStudentPassword,
 } from '../../utils/academicMetrics';
+import { computeStaggerDelayMs } from '../../utils/motionConfig';
 import { semanticPerformanceTextClass } from '../common/ChartPrimitives';
+import { AdminOverviewSkeleton } from '../common/DashboardSkeletons';
 import { RowActionsMenu } from '../common/RowActionsMenu';
 import { SlideOverDrawer } from '../common/SlideOverDrawer';
 
@@ -42,7 +46,7 @@ export function AdminOverviewModule({
   onNavigate: (mod: AdminModuleId) => void;
   onPreviewStudent?: (studentId: string) => void;
 }) {
-  const { state, allAlerts, addStudent, updateStudent, addAttendance, notify } = usePortal();
+  const { state, isLoadingData, allAlerts, addStudent, updateStudent, addAttendance, notify } = usePortal();
   const [search, setSearch] = useState('');
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
 
@@ -56,6 +60,7 @@ export function AdminOverviewModule({
   const [targetInstitution, setTargetInstitution] = useState('');
   const [status, setStatus] = useState<StudentStatus>('active');
   const [reportPublished, setReportPublished] = useState(true);
+  const [sendWelcomeEmail, setSendWelcomeEmail] = useState(true);
   const [formError, setFormError] = useState<string | null>(null);
   const [savingStudent, setSavingStudent] = useState(false);
 
@@ -76,6 +81,7 @@ export function AdminOverviewModule({
     setTargetInstitution('');
     setStatus('active');
     setReportPublished(true);
+    setSendWelcomeEmail(true);
     setFormError(null);
     setStudentDrawerOpen(true);
   };
@@ -89,8 +95,26 @@ export function AdminOverviewModule({
     setTargetInstitution(st.targetInstitution);
     setStatus(st.status);
     setReportPublished(st.reportPublished);
+    setSendWelcomeEmail(false);
     setFormError(null);
     setStudentDrawerOpen(true);
+  };
+
+  const handleResendAccessEmail = async (st: Student) => {
+    const cleanName = st.fullName.replace(' (Demo)', '');
+    const mailRes = await sendPortalEmailNotification({
+      type: 'welcome',
+      to: st.loginEmail,
+      studentName: cleanName,
+      studentCode: st.studentCode,
+      loginEmail: st.loginEmail,
+      initialPassword: st.demoPassword || undefined,
+    });
+    if (mailRes.ok) {
+      notify(`Dados de acesso reenviados por e-mail para ${st.loginEmail}`);
+    } else {
+      notify(mailRes.error || 'Falha ao enviar dados de acesso por e-mail.', 'error');
+    }
   };
 
   const handleSaveStudent = async (e: React.FormEvent) => {
@@ -149,6 +173,25 @@ export function AdminOverviewModule({
           return;
         }
         notify(`Acesso de ${cleanName} atualizado com sucesso`);
+        if (sendWelcomeEmail) {
+          void sendPortalEmailNotification({
+            type: 'welcome',
+            to: cleanEmail,
+            studentName: cleanName,
+            studentCode: editingStudent.studentCode,
+            loginEmail: cleanEmail,
+            initialPassword: cleanPassword || editingStudent.demoPassword || undefined,
+          }).then((mailRes) => {
+            if (mailRes.ok) {
+              notify(`E-mail de acesso enviado para ${cleanEmail}`);
+            } else {
+              notify(
+                `Cadastro salvo, mas o e-mail não foi enviado: ${mailRes.error ?? 'erro SMTP.'}`,
+                'error'
+              );
+            }
+          });
+        }
       } else {
         const res = await addStudent({
           fullName: cleanName,
@@ -169,6 +212,26 @@ export function AdminOverviewModule({
           return;
         }
         notify(`Aluno ${res.student.studentCode} cadastrado com sucesso`);
+        if (sendWelcomeEmail) {
+          const createdStudent = res.student;
+          void sendPortalEmailNotification({
+            type: 'welcome',
+            to: cleanEmail,
+            studentName: createdStudent.fullName,
+            studentCode: createdStudent.studentCode,
+            loginEmail: cleanEmail,
+            initialPassword: cleanPassword,
+          }).then((mailRes) => {
+            if (mailRes.ok) {
+              notify(`Dados de acesso enviados por e-mail para ${cleanEmail}`);
+            } else {
+              notify(
+                `Aluno cadastrado, mas o e-mail não foi enviado: ${mailRes.error ?? 'erro SMTP.'}`,
+                'error'
+              );
+            }
+          });
+        }
       }
       setStudentDrawerOpen(false);
     } finally {
@@ -243,6 +306,10 @@ export function AdminOverviewModule({
     [allAlerts]
   );
 
+  if (isLoadingData) {
+    return <AdminOverviewSkeleton />;
+  }
+
   return (
     <div className="space-y-6">
       {/* Cabeçalho objetivo com busca rápida + botão primário "+ Novo Aluno" */}
@@ -265,13 +332,13 @@ export function AdminOverviewModule({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Buscar aluno ou código..."
-              className="w-full min-h-[44px] pl-10 pr-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#111827] text-sm text-[#0F172A] dark:text-[#F8FAFC] placeholder:text-slate-400"
+              className="w-full min-h-[44px] pl-10 pr-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#111827] text-sm text-[#0F172A] dark:text-[#F8FAFC] placeholder:text-slate-400 color-transition"
             />
           </div>
           <button
             type="button"
             onClick={openNewStudentDrawer}
-            className="min-h-[44px] px-4 py-2 rounded-xl bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 color-transition cursor-pointer whitespace-nowrap shadow-xs"
+            className="min-h-[44px] px-4 py-2 rounded-xl bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 ui-interactive cursor-pointer whitespace-nowrap shadow-xs"
           >
             <Plus className="w-4 h-4" />
             Novo Aluno
@@ -279,19 +346,25 @@ export function AdminOverviewModule({
         </div>
       </section>
 
-      {/* 4 KPIs essenciais da turma */}
+      {/* 4 KPIs essenciais da turma (stagger 40ms apenas na montagem inicial) */}
       <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:shadow-none">
+        <div
+          style={{ '--stagger-delay': `${computeStaggerDelayMs(0)}ms` } as React.CSSProperties}
+          className="kpi-stagger bg-white dark:bg-[#111827] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:shadow-none"
+        >
           <div className="text-xs font-medium text-[#475569] dark:text-[#94A3B8]">Alunos Ativos</div>
           <div className="text-2xl sm:text-3xl font-bold tabular-nums text-[#0F172A] dark:text-[#F8FAFC] mt-2">
             {kpis.activeStudents}
           </div>
-          <div className="text-xs text-slate-500 dark:text-[#94A3B8] mt-1">
+          <div className="text-xs text-slate-500 dark:text-[#94A3B8] mt-1 tabular-nums">
             de {state.students.length} cadastrado(s)
           </div>
         </div>
 
-        <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:shadow-none">
+        <div
+          style={{ '--stagger-delay': `${computeStaggerDelayMs(1)}ms` } as React.CSSProperties}
+          className="kpi-stagger bg-white dark:bg-[#111827] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:shadow-none"
+        >
           <div className="text-xs font-medium text-[#475569] dark:text-[#94A3B8]">Média da Turma</div>
           <div
             className={`text-2xl sm:text-3xl font-bold tabular-nums mt-2 ${semanticPerformanceTextClass(
@@ -300,12 +373,15 @@ export function AdminOverviewModule({
           >
             {kpis.acad.overallPct !== null ? `${kpis.acad.overallPct}%` : '—'}
           </div>
-          <div className="text-xs text-slate-500 dark:text-[#94A3B8] mt-1">
+          <div className="text-xs text-slate-500 dark:text-[#94A3B8] mt-1 tabular-nums">
             Redação: {kpis.acad.essaysAvgScore ?? '—'} pts
           </div>
         </div>
 
-        <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:shadow-none">
+        <div
+          style={{ '--stagger-delay': `${computeStaggerDelayMs(2)}ms` } as React.CSSProperties}
+          className="kpi-stagger bg-white dark:bg-[#111827] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:shadow-none"
+        >
           <div className="text-xs font-medium text-[#475569] dark:text-[#94A3B8]">
             Frequência Média
           </div>
@@ -316,12 +392,15 @@ export function AdminOverviewModule({
           >
             {kpis.att.attendanceRatePct !== null ? `${kpis.att.attendanceRatePct}%` : '—'}
           </div>
-          <div className="text-xs text-slate-500 dark:text-[#94A3B8] mt-1">
+          <div className="text-xs text-slate-500 dark:text-[#94A3B8] mt-1 tabular-nums">
             {kpis.att.unjustifiedAbsences} falta(s) não justif.
           </div>
         </div>
 
-        <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:shadow-none">
+        <div
+          style={{ '--stagger-delay': `${computeStaggerDelayMs(3)}ms` } as React.CSSProperties}
+          className="kpi-stagger bg-white dark:bg-[#111827] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:shadow-none"
+        >
           <div className="text-xs font-medium text-[#475569] dark:text-[#94A3B8]">
             Alertas Pendentes
           </div>
@@ -334,7 +413,7 @@ export function AdminOverviewModule({
           >
             {kpis.pendingAlerts.length}
           </div>
-          <div className="text-xs text-slate-500 dark:text-[#94A3B8] mt-1">
+          <div className="text-xs text-slate-500 dark:text-[#94A3B8] mt-1 tabular-nums">
             {recentAlerts.length} ativo(s) no painel
           </div>
         </div>
@@ -479,6 +558,13 @@ export function AdminOverviewModule({
                               icon: <KeyRound className="w-4 h-4 text-slate-500 dark:text-slate-300" />,
                               onClick: () => openEditAccessDrawer(student),
                             },
+                            {
+                              id: 'resend-email',
+                              label: 'Reenviar acesso por e-mail',
+                              icon: <Mail className="w-4 h-4 text-[#241EA8] dark:text-[#7C86FF]" />,
+                              dividerBefore: true,
+                              onClick: () => void handleResendAccessEmail(student),
+                            },
                           ]}
                         />
                       </div>
@@ -526,7 +612,7 @@ export function AdminOverviewModule({
                       onSelectStudent(al.studentId);
                       onNavigate('alerts');
                     }}
-                    className="w-full text-left py-3 first:pt-0 last:pb-0 flex items-start gap-3 hover:opacity-80 cursor-pointer"
+                    className="w-full text-left py-3 first:pt-0 last:pb-0 flex items-start gap-3 hover:opacity-85 ui-press cursor-pointer"
                   >
                     <AlertTriangle
                       className={`w-4 h-4 shrink-0 mt-0.5 ${
@@ -684,6 +770,26 @@ export function AdminOverviewModule({
             />
           </label>
 
+          <label className="flex items-center justify-between gap-3 p-3.5 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-slate-50/70 dark:bg-[#090E1A]/50 cursor-pointer">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <Mail className="w-4 h-4 text-[#241EA8] dark:text-[#818CF8] shrink-0 mt-0.5" />
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
+                  Enviar dados de acesso por e-mail para o aluno
+                </div>
+                <div className="text-[11px] text-[#475569] dark:text-[#94A3B8]">
+                  Envia e-mail de boas-vindas com login, código e senha inicial
+                </div>
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={sendWelcomeEmail}
+              onChange={(e) => setSendWelcomeEmail(e.target.checked)}
+              className="w-5 h-5 accent-[#3B49DF] shrink-0"
+            />
+          </label>
+
           {formError && (
             <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/40 text-xs text-red-700 dark:text-red-300">
               {formError}
@@ -694,14 +800,14 @@ export function AdminOverviewModule({
             <button
               type="button"
               onClick={() => setStudentDrawerOpen(false)}
-              className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-white/[0.08] text-xs font-semibold cursor-pointer"
+              className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-white/[0.08] hover:bg-slate-50 dark:hover:bg-[#1B2436] text-xs font-semibold ui-press cursor-pointer"
             >
               Cancelar
             </button>
             <button
               type="submit"
               disabled={savingStudent}
-              className="min-h-[44px] px-5 py-2 rounded-xl bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+              className="min-h-[44px] px-5 py-2 rounded-xl bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] text-white text-xs font-semibold ui-interactive cursor-pointer disabled:opacity-60"
             >
               {savingStudent
                 ? 'Salvando...'
@@ -808,13 +914,13 @@ export function AdminOverviewModule({
             <button
               type="button"
               onClick={() => setAbsenceStudent(null)}
-              className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-white/[0.08] text-xs font-semibold cursor-pointer"
+              className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-white/[0.08] hover:bg-slate-50 dark:hover:bg-[#1B2436] text-xs font-semibold ui-press cursor-pointer"
             >
               Cancelar
             </button>
             <button
               type="submit"
-              className="min-h-[44px] px-5 py-2 rounded-xl bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] text-white text-xs font-semibold cursor-pointer"
+              className="min-h-[44px] px-5 py-2 rounded-xl bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] text-white text-xs font-semibold ui-interactive cursor-pointer"
             >
               Salvar na aba do aluno
             </button>

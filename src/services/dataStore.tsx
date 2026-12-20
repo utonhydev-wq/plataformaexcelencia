@@ -106,6 +106,7 @@ export interface PortalContextValue {
   allAlerts: PedagogicalAlert[];
   session: AuthSession | null;
   authChecked: boolean;
+  isLoadingData: boolean;
   isDemoMode: boolean;
   toast: { id: number; message: string; tone: ToastTone } | null;
   notify: (message: string, tone?: ToastTone) => void;
@@ -195,6 +196,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
   );
   const [session, setSession] = useState<AuthSession | null>(null);
   const [authChecked, setAuthChecked] = useState<boolean>(isDemoMode);
+  const [isLoadingData, setIsLoadingData] = useState<boolean>(false);
   const [toast, setToast] = useState<{
     id: number;
     message: string;
@@ -265,14 +267,19 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
             email: fbUser.email ?? ADMIN_INSTITUTIONAL_EMAIL,
             isDemoMode: false,
           });
-          const remote = await loadPortalStateFromFirestore('admin', undefined, state);
-          if (remote) {
-            setState((prev) => ({
-              ...prev,
-              ...remote,
-              subjects: remote.subjects && remote.subjects.length > 0 ? remote.subjects : prev.subjects,
-              settings: remote.settings ?? prev.settings,
-            }));
+          setIsLoadingData(true);
+          try {
+            const remote = await loadPortalStateFromFirestore('admin', undefined, state);
+            if (remote) {
+              setState((prev) => ({
+                ...prev,
+                ...remote,
+                subjects: remote.subjects && remote.subjects.length > 0 ? remote.subjects : prev.subjects,
+                settings: remote.settings ?? prev.settings,
+              }));
+            }
+          } finally {
+            setIsLoadingData(false);
           }
           return;
         }
@@ -392,14 +399,19 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
           email: cred.user.email ?? cleanEmail,
           isDemoMode: false,
         });
-        const remote = await loadPortalStateFromFirestore('admin', undefined, state);
-        if (remote) {
-          setState((prev) => ({
-            ...prev,
-            ...remote,
-            subjects: remote.subjects && remote.subjects.length > 0 ? remote.subjects : prev.subjects,
-            settings: remote.settings ?? prev.settings,
-          }));
+        setIsLoadingData(true);
+        try {
+          const remote = await loadPortalStateFromFirestore('admin', undefined, state);
+          if (remote) {
+            setState((prev) => ({
+              ...prev,
+              ...remote,
+              subjects: remote.subjects && remote.subjects.length > 0 ? remote.subjects : prev.subjects,
+              settings: remote.settings ?? prev.settings,
+            }));
+          }
+        } finally {
+          setIsLoadingData(false);
         }
         return { ok: true };
       }
@@ -493,7 +505,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     if (!clean || !password) {
       return {
         ok: false,
-        error: 'Informe seu e-mail ou código individual (PE-2026-XXXX) e sua senha.',
+        error: 'Informe seu e-mail ou código individual (PE-2027-XXXX) e sua senha.',
       };
     }
 
@@ -509,7 +521,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     if (!matched) {
       return {
         ok: false,
-        error: 'Aluno não encontrado. Verifique o código PE-2026-XXXX ou e-mail.',
+        error: 'Aluno não encontrado. Verifique o código PE-2027-XXXX ou e-mail.',
       };
     }
     if (matched.status !== 'active') {
@@ -2080,6 +2092,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
         allAlerts,
         session,
         authChecked,
+        isLoadingData,
         isDemoMode,
         toast,
         notify,

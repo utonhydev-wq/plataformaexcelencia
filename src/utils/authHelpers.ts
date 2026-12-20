@@ -19,7 +19,7 @@ export function isValidEmailAddress(email: string): boolean {
 }
 
 /**
- * Converte um e-mail ou código individual do aluno (ex.: PE-2026-0001)
+ * Converte um e-mail ou código individual do aluno (ex.: PE-2027-0001 ou códigos anteriores como PE-2026-0001)
  * em um e-mail normalizado compatível com o Firebase Authentication.
  */
 export function resolveStudentAuthEmail(identifierOrEmail: string): string {

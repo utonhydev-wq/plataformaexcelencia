@@ -16,9 +16,9 @@ import type {
 } from '../types/academic';
 
 /**
- * Gera o próximo código sequencial individual no padrão PE-2026-XXXX.
+ * Gera o próximo código sequencial individual no padrão PE-2027-XXXX.
  */
-export function generateNextStudentCode(existingStudents: Student[], year = 2026): string {
+export function generateNextStudentCode(existingStudents: Student[], year = 2027): string {
   const prefix = `PE-${year}-`;
   let maxNum = 0;
   for (const s of existingStudents) {
@@ -93,7 +93,7 @@ export function clampScore(val: number, min: number, max: number): number {
 export function isDateInPeriod(
   dateStr: string,
   period: PeriodFilter,
-  referenceDate = '2026-06-30',
+  referenceDate = '2027-06-30',
   customStart?: string,
   customEnd?: string
 ): boolean {

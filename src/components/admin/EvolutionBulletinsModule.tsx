@@ -8,12 +8,17 @@ import {
   ResponsiveContainer,
   Tooltip,
 } from 'recharts';
-import { Award, Bell, CheckCircle2, Download, FileCheck, Plus, Trash2, TrendingUp } from 'lucide-react';
+import { Award, Bell, CheckCircle2, Download, FileCheck, Mail, Plus, Trash2, TrendingUp } from 'lucide-react';
 import { usePortal } from '../../services/dataStore';
+import { sendPortalEmailNotification } from '../../services/emailService';
 import { DEFAULT_PDF_BLOCKS, exportStudentInstitutionalPdf } from '../../services/exportService';
 import type { AcademicBulletin, NoticeType } from '../../types/academic';
 import { analyzeTrend, calculateSubjectPerformance } from '../../utils/academicMetrics';
-import { PortalChartTooltip } from '../common/ChartPrimitives';
+import {
+  PORTAL_TOOLTIP_PROPS,
+  PortalChartTooltip,
+  useChartAnimationProps,
+} from '../common/ChartPrimitives';
 import { RowActionsMenu } from '../common/RowActionsMenu';
 import { SlideOverDrawer } from '../common/SlideOverDrawer';
 
@@ -23,7 +28,7 @@ const CARD_CLASS =
   'bg-white dark:bg-[#111827] border border-slate-200 dark:border-white/[0.08] rounded-2xl shadow-xs dark:shadow-none';
 
 export const BULLETIN_18_BLOCKS = [
-  '01. Capa Institucional 2026',
+  '01. Capa Institucional 2027',
   '02. Identificação do Estudante e Objetivo',
   '03. Média Acadêmica Geral (Notas + Redações)',
   '04. Evolução de Avaliações e Simulados',
@@ -45,6 +50,7 @@ export const BULLETIN_18_BLOCKS = [
 
 export function EvolutionModule({ selectedStudentId }: { selectedStudentId: string }) {
   const { state } = usePortal();
+  const chartAnim = useChartAnimationProps();
   const student = state.students.find((s) => s.id === selectedStudentId) ?? state.students[0];
 
   const stEssays = useMemo(
@@ -146,13 +152,14 @@ export function EvolutionModule({ selectedStudentId }: { selectedStudentId: stri
               <PolarGrid stroke="rgba(148,163,184,0.25)" />
               <PolarAngleAxis dataKey="area" tick={{ fontSize: 12 }} />
               <PolarRadiusAxis angle={30} domain={[0, 100]} tick={{ fontSize: 10 }} />
-              <Tooltip content={<PortalChartTooltip unit="%" />} />
+              <Tooltip {...PORTAL_TOOLTIP_PROPS} content={<PortalChartTooltip unit="%" />} />
               <Radar
                 name="Aproveitamento"
                 dataKey="desempenho"
                 stroke="#3B49DF"
                 fill="#3B49DF"
                 fillOpacity={0.25}
+                {...chartAnim}
               />
             </RadarChart>
           </ResponsiveContainer>
@@ -169,10 +176,11 @@ export function BulletinsModule({ selectedStudentId }: { selectedStudentId: stri
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [studentId, setStudentId] = useState(defaultSt);
   const [periodType, setPeriodType] = useState<AcademicBulletin['periodType']>('Bimestral');
-  const [periodLabel, setPeriodLabel] = useState('2º Bimestre 2026 (Abr–Mai)');
-  const [periodStart, setPeriodStart] = useState('2026-04-01');
-  const [periodEnd, setPeriodEnd] = useState('2026-05-31');
+  const [periodLabel, setPeriodLabel] = useState('2º Bimestre 2027 (Abr–Mai)');
+  const [periodStart, setPeriodStart] = useState('2027-04-01');
+  const [periodEnd, setPeriodEnd] = useState('2027-05-31');
   const [teacherSummary, setTeacherSummary] = useState('');
+  const [notifyByEmail, setNotifyByEmail] = useState(true);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
 
   const handleAdd = (e: React.FormEvent) => {
@@ -209,14 +217,26 @@ export function BulletinsModule({ selectedStudentId }: { selectedStudentId: stri
             Fechamento mensal, bimestral, semestral ou anual com 18 blocos e liberação controlada.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setDrawerOpen(true)}
-          className="w-full sm:w-auto min-h-[44px] px-4 py-2 rounded-xl bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 text-center leading-snug cursor-pointer"
-        >
-          <Plus className="w-4 h-4 shrink-0" />
-          Novo Boletim
-        </button>
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={notifyByEmail}
+              onChange={(e) => setNotifyByEmail(e.target.checked)}
+              className="w-4 h-4 accent-[#3B49DF]"
+            />
+            <Mail className="w-3.5 h-3.5 text-[#241EA8] dark:text-[#818CF8]" />
+            Notificar aluno por e-mail
+          </label>
+          <button
+            type="button"
+            onClick={() => setDrawerOpen(true)}
+            className="w-full sm:w-auto min-h-[44px] px-4 py-2 rounded-xl bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 text-center leading-snug cursor-pointer"
+          >
+            <Plus className="w-4 h-4 shrink-0" />
+            Novo Boletim
+          </button>
+        </div>
       </div>
 
       <details className={`${CARD_CLASS} p-4`}>
@@ -280,12 +300,30 @@ export function BulletinsModule({ selectedStudentId }: { selectedStudentId: stri
                       icon: <FileCheck className="w-4 h-4" />,
                       tone: 'accent',
                       onClick: () => {
+                        const willAuthorize = !b.isAuthorized;
                         toggleBulletinAuthorization(b.id);
                         notify(
-                          b.isAuthorized
-                            ? 'Liberação do boletim revogada'
-                            : 'Boletim autorizado e liberado ao aluno'
+                          willAuthorize
+                            ? 'Boletim autorizado e liberado ao aluno'
+                            : 'Liberação do boletim revogada'
                         );
+                        if (willAuthorize && notifyByEmail && st?.loginEmail) {
+                          void sendPortalEmailNotification({
+                            type: 'report_published',
+                            to: st.loginEmail,
+                            studentName: st.fullName,
+                            periodLabel: b.periodLabel,
+                          }).then((mailRes) => {
+                            if (mailRes.ok) {
+                              notify(`Notificação do relatório enviada para ${st.loginEmail}`);
+                            } else {
+                              notify(
+                                `Boletim liberado, mas o e-mail falhou: ${mailRes.error ?? 'erro SMTP.'}`,
+                                'error'
+                              );
+                            }
+                          });
+                        }
                       },
                     },
                     ...(st
@@ -516,24 +554,68 @@ export function NoticesModule({ selectedStudentId }: { selectedStudentId: string
   const [priority, setPriority] = useState<'Normal' | 'Alta' | 'Urgente'>('Normal');
   const [title, setTitle] = useState('');
   const [message, setMessage] = useState('');
-  const [validUntil, setValidUntil] = useState('2026-06-30');
+  const [validUntil, setValidUntil] = useState('2027-06-30');
+  const [notifyByEmail, setNotifyByEmail] = useState(true);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+
+  const emailTargetStudents = useMemo(() => {
+    if (targetStudent === 'all') {
+      return state.students.filter((s) => s.status === 'active' && Boolean(s.loginEmail));
+    }
+    const found = state.students.find((s) => s.id === targetStudent);
+    return found && found.loginEmail ? [found] : [];
+  }, [state.students, targetStudent]);
 
   const handleAdd = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || !message.trim()) return;
+    const cleanTitle = title.trim();
+    const cleanMessage = message.trim();
+    if (!cleanTitle || !cleanMessage) return;
+
     addNotice({
       studentId: targetStudent === 'all' ? null : targetStudent,
       noticeType,
-      title: title.trim(),
-      message: message.trim(),
+      title: cleanTitle,
+      message: cleanMessage,
       priority,
       validUntil,
       isPublished: true,
     });
     notify('Aviso publicado para os estudantes');
+
+    if (notifyByEmail) {
+      const recipients = emailTargetStudents.map((s) => s.loginEmail);
+      if (recipients.length === 0) {
+        notify('Aviso salvo, mas não há alunos ativos com e-mail cadastrado para notificar.', 'info');
+      } else {
+        void sendPortalEmailNotification({
+          type: 'notice',
+          recipients,
+          noticeTitle: cleanTitle,
+          noticeMessage: cleanMessage,
+          noticeType,
+          noticePriority: priority,
+        }).then((mailRes) => {
+          if (mailRes.ok) {
+            const count = mailRes.sentCount ?? recipients.length;
+            notify(
+              count === 1
+                ? `Aviso enviado por e-mail para ${recipients[0]}`
+                : `Aviso enviado por e-mail para ${count} alunos ativos`
+            );
+          } else {
+            notify(
+              `Aviso salvo no portal, mas o e-mail falhou: ${mailRes.error ?? 'erro SMTP.'}`,
+              'error'
+            );
+          }
+        });
+      }
+    }
+
     setTitle('');
     setMessage('');
+    setNotifyByEmail(true);
     setDrawerOpen(false);
   };
 
@@ -676,6 +758,27 @@ export function NoticesModule({ selectedStudentId }: { selectedStudentId: string
             <label htmlFor="nt-msg" className="block text-xs text-slate-500 dark:text-[#94A3B8] mb-1">Mensagem *</label>
             <textarea id="nt-msg" rows={3} required value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Mensagem clara ao estudante..." className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-white/[0.1] bg-white dark:bg-[#1B2436] text-sm" />
           </div>
+          <label className="flex items-start justify-between gap-3 p-3.5 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-slate-50/70 dark:bg-[#090E1A]/50 cursor-pointer">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <Mail className="w-4 h-4 text-[#241EA8] dark:text-[#818CF8] shrink-0 mt-0.5" />
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
+                  Notificar alunos por e-mail
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-[#94A3B8]">
+                  {emailTargetStudents.length > 0
+                    ? `Dispara cópia oculta para ${emailTargetStudents.length} destinatário(s) ativo(s)`
+                    : 'Nenhum destinatário ativo com e-mail encontrado neste filtro'}
+                </div>
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={notifyByEmail}
+              onChange={(e) => setNotifyByEmail(e.target.checked)}
+              className="w-5 h-5 accent-[#3B49DF] shrink-0"
+            />
+          </label>
         </form>
       </SlideOverDrawer>
     </div>

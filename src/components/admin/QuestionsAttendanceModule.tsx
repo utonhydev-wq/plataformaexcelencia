@@ -16,9 +16,11 @@ import type { AttendanceStatus, QuestionLog } from '../../types/academic';
 import { calculateAttendanceStats } from '../../utils/academicMetrics';
 import {
   EmptyChartState,
+  PORTAL_TOOLTIP_PROPS,
   PortalChartTooltip,
   semanticPerformanceColor,
   semanticPerformanceTextClass,
+  useChartAnimationProps,
 } from '../common/ChartPrimitives';
 import { RowActionsMenu } from '../common/RowActionsMenu';
 import { SlideOverDrawer } from '../common/SlideOverDrawer';
@@ -30,6 +32,7 @@ const CARD_CLASS =
 
 export function QuestionsModule({ selectedStudentId }: { selectedStudentId: string }) {
   const { state, addQuestionLog, deleteQuestionLog, notify } = usePortal();
+  const chartAnim = useChartAnimationProps();
   const defaultSt =
     selectedStudentId !== 'all' ? selectedStudentId : state.students[0]?.id ?? '';
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -127,7 +130,7 @@ export function QuestionsModule({ selectedStudentId }: { selectedStudentId: stri
         <button
           type="button"
           onClick={() => setDrawerOpen(true)}
-          className="min-h-[44px] px-4 py-2 rounded-xl bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] text-white text-sm font-semibold inline-flex items-center gap-2 color-transition cursor-pointer self-start sm:self-auto"
+          className="min-h-[44px] px-4 py-2 rounded-xl bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] text-white text-sm font-semibold inline-flex items-center gap-2 ui-interactive cursor-pointer self-start sm:self-auto"
         >
           <Plus className="w-4 h-4" />
           Registrar Questões
@@ -156,10 +159,20 @@ export function QuestionsModule({ selectedStudentId }: { selectedStudentId: stri
                   <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.18)" />
                   <XAxis dataKey="mes" tick={{ fontSize: 11 }} />
                   <YAxis tick={{ fontSize: 11 }} />
-                  <Tooltip content={<PortalChartTooltip unit=" q" showDeltaKey="deltaVolume" />} />
+                  <Tooltip
+                    {...PORTAL_TOOLTIP_PROPS}
+                    content={<PortalChartTooltip unit=" q" showDeltaKey="deltaVolume" />}
+                  />
                   <Legend wrapperStyle={{ fontSize: 12 }} />
-                  <Bar dataKey="acertos" name="Acertos" stackId="a" fill="#22C55E" />
-                  <Bar dataKey="erros" name="Erros" stackId="a" fill="#EF4444" radius={[6, 6, 0, 0]} />
+                  <Bar dataKey="acertos" name="Acertos" stackId="a" fill="#22C55E" {...chartAnim} />
+                  <Bar
+                    dataKey="erros"
+                    name="Erros"
+                    stackId="a"
+                    fill="#EF4444"
+                    radius={[6, 6, 0, 0]}
+                    {...chartAnim}
+                  />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -178,8 +191,8 @@ export function QuestionsModule({ selectedStudentId }: { selectedStudentId: stri
                   <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.18)" />
                   <XAxis dataKey="name" tick={{ fontSize: 11 }} />
                   <YAxis domain={[0, 100]} tick={{ fontSize: 11 }} />
-                  <Tooltip content={<PortalChartTooltip unit="%" />} />
-                  <Bar dataKey="aproveitamento" name="Aproveitamento" radius={[6, 6, 0, 0]}>
+                  <Tooltip {...PORTAL_TOOLTIP_PROPS} content={<PortalChartTooltip unit="%" />} />
+                  <Bar dataKey="aproveitamento" name="Aproveitamento" radius={[6, 6, 0, 0]} {...chartAnim}>
                     {byDifficulty.map((entry, i) => (
                       <Cell key={i} fill={entry.color} />
                     ))}
@@ -472,6 +485,7 @@ export function QuestionsModule({ selectedStudentId }: { selectedStudentId: stri
 
 export function AttendanceModule({ selectedStudentId }: { selectedStudentId: string }) {
   const { state, addAttendance, deleteAttendance, notify } = usePortal();
+  const chartAnim = useChartAnimationProps();
   const defaultSt =
     selectedStudentId !== 'all' ? selectedStudentId : state.students[0]?.id ?? '';
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -536,7 +550,7 @@ export function AttendanceModule({ selectedStudentId }: { selectedStudentId: str
         <button
           type="button"
           onClick={() => setDrawerOpen(true)}
-          className="min-h-[44px] px-4 py-2 rounded-xl bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] text-white text-sm font-semibold inline-flex items-center gap-2 color-transition cursor-pointer self-start sm:self-auto"
+          className="min-h-[44px] px-4 py-2 rounded-xl bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] text-white text-sm font-semibold inline-flex items-center gap-2 ui-interactive cursor-pointer self-start sm:self-auto"
         >
           <Plus className="w-4 h-4" />
           Lançar Falta / Aula
@@ -615,8 +629,8 @@ export function AttendanceModule({ selectedStudentId }: { selectedStudentId: str
                   <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.18)" />
                   <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11 }} />
                   <YAxis type="category" dataKey="name" width={115} tick={{ fontSize: 11 }} />
-                  <Tooltip content={<PortalChartTooltip unit=" aula(s)" />} />
-                  <Bar dataKey="valor" name="Ocorrências" radius={[0, 6, 6, 0]}>
+                  <Tooltip {...PORTAL_TOOLTIP_PROPS} content={<PortalChartTooltip unit=" aula(s)" />} />
+                  <Bar dataKey="valor" name="Ocorrências" radius={[0, 6, 6, 0]} {...chartAnim}>
                     {chartData.map((d, i) => (
                       <Cell key={i} fill={d.color} />
                     ))}

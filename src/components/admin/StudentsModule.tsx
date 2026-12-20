@@ -5,6 +5,7 @@ import {
   Eye,
   KeyRound,
   Lock,
+  Mail,
   Pencil,
   Plus,
   RefreshCw,
@@ -14,6 +15,7 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { usePortal } from '../../services/dataStore';
+import { sendPortalEmailNotification } from '../../services/emailService';
 import type { AttendanceStatus, Student, StudentStatus } from '../../types/academic';
 import {
   calculateAcademicAverage,
@@ -78,6 +80,7 @@ export function StudentsModule({
   const [status, setStatus] = useState<StudentStatus>('active');
   const [allowPasswordChange, setAllowPasswordChange] = useState(true);
   const [reportPublished, setReportPublished] = useState(true);
+  const [sendWelcomeEmail, setSendWelcomeEmail] = useState(true);
   const [notesPrivate, setNotesPrivate] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -93,6 +96,7 @@ export function StudentsModule({
     setStatus('active');
     setAllowPasswordChange(true);
     setReportPublished(true);
+    setSendWelcomeEmail(true);
     setNotesPrivate('');
     setFormError(null);
   };
@@ -108,9 +112,27 @@ export function StudentsModule({
     setStatus(s.status);
     setAllowPasswordChange(s.allowPasswordChange);
     setReportPublished(s.reportPublished);
+    setSendWelcomeEmail(false);
     setNotesPrivate(s.notesPrivate);
     setFormError(null);
     setDrawerOpen(true);
+  };
+
+  const handleResendAccessEmail = async (s: Student) => {
+    const cleanName = s.fullName.replace(' (Demo)', '');
+    const mailRes = await sendPortalEmailNotification({
+      type: 'welcome',
+      to: s.loginEmail,
+      studentName: cleanName,
+      studentCode: s.studentCode,
+      loginEmail: s.loginEmail,
+      initialPassword: s.demoPassword || undefined,
+    });
+    if (mailRes.ok) {
+      notify(`Dados de acesso reenviados por e-mail para ${s.loginEmail}`);
+    } else {
+      notify(mailRes.error || 'Falha ao enviar dados de acesso por e-mail.', 'error');
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -169,7 +191,27 @@ export function StudentsModule({
           notify(msg, 'error');
           return;
         }
+        const currentStudent = state.students.find((x) => x.id === editingId);
         notify('Cadastro e acesso do aluno atualizados');
+        if (sendWelcomeEmail) {
+          void sendPortalEmailNotification({
+            type: 'welcome',
+            to: cleanEmail,
+            studentName: cleanName,
+            studentCode: currentStudent?.studentCode,
+            loginEmail: cleanEmail,
+            initialPassword: cleanPassword || currentStudent?.demoPassword || undefined,
+          }).then((mailRes) => {
+            if (mailRes.ok) {
+              notify(`Dados de acesso enviados por e-mail para ${cleanEmail}`);
+            } else {
+              notify(
+                `Cadastro salvo, mas o e-mail não foi enviado: ${mailRes.error ?? 'erro SMTP.'}`,
+                'error'
+              );
+            }
+          });
+        }
       } else {
         const res = await addStudent({
           fullName: cleanName,
@@ -190,6 +232,26 @@ export function StudentsModule({
           return;
         }
         notify(`Aluno ${res.student.fullName} cadastrado com sucesso`);
+        if (sendWelcomeEmail) {
+          const createdStudent = res.student;
+          void sendPortalEmailNotification({
+            type: 'welcome',
+            to: cleanEmail,
+            studentName: createdStudent.fullName,
+            studentCode: createdStudent.studentCode,
+            loginEmail: cleanEmail,
+            initialPassword: cleanPassword,
+          }).then((mailRes) => {
+            if (mailRes.ok) {
+              notify(`Dados de acesso enviados por e-mail para ${cleanEmail}`);
+            } else {
+              notify(
+                `Aluno cadastrado, mas o e-mail não foi enviado: ${mailRes.error ?? 'erro SMTP.'}`,
+                'error'
+              );
+            }
+          });
+        }
       }
 
       resetForm();
@@ -277,7 +339,7 @@ export function StudentsModule({
             resetForm();
             setDrawerOpen(true);
           }}
-          className="min-h-[44px] px-4 py-2 rounded-xl bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] text-white text-sm font-semibold inline-flex items-center gap-2 cursor-pointer self-start sm:self-auto"
+          className="min-h-[44px] px-4 py-2 rounded-xl bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] text-white text-sm font-semibold inline-flex items-center gap-2 ui-interactive cursor-pointer self-start sm:self-auto"
         >
           <UserPlus className="w-4 h-4" />
           Novo Aluno
@@ -293,7 +355,7 @@ export function StudentsModule({
             aria-label="Buscar aluno por nome, código ou e-mail"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Buscar por nome, código PE-2026-XXXX ou e-mail..."
+            placeholder="Buscar por nome, código PE-2027-XXXX ou e-mail..."
             className="w-full min-h-[44px] pl-10 pr-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#111827] text-sm text-[#0F172A] dark:text-[#F8FAFC]"
           />
         </div>
@@ -333,7 +395,7 @@ export function StudentsModule({
                     resetForm();
                     setDrawerOpen(true);
                   }}
-                  className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] text-white text-sm font-semibold inline-flex items-center gap-2 cursor-pointer"
+                  className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] text-white text-sm font-semibold inline-flex items-center gap-2 ui-interactive cursor-pointer"
                 >
                   <UserPlus className="w-4 h-4" />
                   Cadastrar Primeiro Aluno
@@ -444,6 +506,12 @@ export function StudentsModule({
                             label: 'Acesso / Login',
                             icon: <KeyRound className="w-4 h-4 text-slate-500 dark:text-slate-300" />,
                             onClick: () => void copyCredentials(s),
+                          },
+                          {
+                            id: 'resend-email',
+                            label: 'Reenviar acesso por e-mail',
+                            icon: <Mail className="w-4 h-4 text-[#241EA8] dark:text-[#7C86FF]" />,
+                            onClick: () => void handleResendAccessEmail(s),
                           },
                           {
                             id: 'edit',
@@ -689,6 +757,16 @@ export function StudentsModule({
               />
               Permitir troca de senha pelo estudante
             </label>
+            <label className="flex items-center gap-2.5 text-xs font-medium text-[#0F172A] dark:text-slate-100 cursor-pointer pt-0.5">
+              <input
+                type="checkbox"
+                checked={sendWelcomeEmail}
+                onChange={(e) => setSendWelcomeEmail(e.target.checked)}
+                className="w-4 h-4 accent-[#3B49DF]"
+              />
+              <Mail className="w-3.5 h-3.5 text-[#241EA8] dark:text-[#818CF8] shrink-0" />
+              Enviar dados de acesso por e-mail para o aluno
+            </label>
           </div>
 
           <div>
@@ -832,6 +910,7 @@ export function IndividualReportsModule({
   onSelectStudent: (id: string) => void;
 }) {
   const { state, updateStudent, recordAuditExport, notify } = usePortal();
+  const [notifyByEmail, setNotifyByEmail] = useState(true);
   const student =
     state.students.find((s) => s.id === selectedStudentId) ?? state.students[0];
 
@@ -864,32 +943,61 @@ export function IndividualReportsModule({
           </select>
         </div>
 
-        <button
-          type="button"
-          onClick={async () => {
-            const res = await updateStudent(student.id, {
-              reportPublished: !student.reportPublished,
-            });
-            if (!res.ok) {
-              notify(res.error ?? 'Falha ao atualizar visibilidade do relatório', 'error');
-              return;
-            }
-            notify(
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={notifyByEmail}
+              onChange={(e) => setNotifyByEmail(e.target.checked)}
+              className="w-4 h-4 accent-[#3B49DF]"
+            />
+            <Mail className="w-3.5 h-3.5 text-[#241EA8] dark:text-[#818CF8]" />
+            Notificar aluno por e-mail
+          </label>
+          <button
+            type="button"
+            onClick={async () => {
+              const willPublish = !student.reportPublished;
+              const res = await updateStudent(student.id, {
+                reportPublished: willPublish,
+              });
+              if (!res.ok) {
+                notify(res.error ?? 'Falha ao atualizar visibilidade do relatório', 'error');
+                return;
+              }
+              notify(
+                willPublish
+                  ? 'Relatório publicado para o aluno'
+                  : 'Relatório movido para rascunho privado'
+              );
+              if (willPublish && notifyByEmail && student.loginEmail) {
+                void sendPortalEmailNotification({
+                  type: 'report_published',
+                  to: student.loginEmail,
+                  studentName: student.fullName,
+                }).then((mailRes) => {
+                  if (mailRes.ok) {
+                    notify(`Notificação de relatório enviada para ${student.loginEmail}`);
+                  } else {
+                    notify(
+                      `Relatório publicado, mas o e-mail falhou: ${mailRes.error ?? 'erro SMTP.'}`,
+                      'error'
+                    );
+                  }
+                });
+              }
+            }}
+            className={`min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer ${
               student.reportPublished
-                ? 'Relatório movido para rascunho privado'
-                : 'Relatório publicado para o aluno'
-            );
-          }}
-          className={`min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer ${
-            student.reportPublished
-              ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
-              : 'bg-slate-200 dark:bg-[#1B2436] text-slate-800 dark:text-slate-200'
-          }`}
-        >
-          {student.reportPublished
-            ? 'Publicado para o aluno (Clique p/ Ocultar)'
-            : 'Rascunho privado (Clique p/ Publicar)'}
-        </button>
+                ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                : 'bg-slate-200 dark:bg-[#1B2436] text-slate-800 dark:text-slate-200'
+            }`}
+          >
+            {student.reportPublished
+              ? 'Publicado para o aluno (Clique p/ Ocultar)'
+              : 'Rascunho privado (Clique p/ Publicar)'}
+          </button>
+        </div>
       </div>
 
       <ReportCover2026

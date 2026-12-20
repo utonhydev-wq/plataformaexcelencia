@@ -74,7 +74,7 @@ export function ReportCover2026({
       <div className="flex flex-wrap items-center justify-between gap-3 no-print">
         <div>
           <h2 className="text-lg font-bold text-[#111322] dark:text-white">
-            Relatório Institucional 2026
+            Relatório Institucional 2027
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">
             Visualização fiel à identidade oficial da Plataforma Excelência, pronta para impressão ou PDF.
@@ -100,7 +100,7 @@ export function ReportCover2026({
         </div>
       </div>
 
-      {/* CAPA DIGITALIZADA 2026 — FIEL AO ANEXO PDF */}
+      {/* CAPA DIGITALIZADA 2027 — FIEL AO ANEXO PDF */}
       <article className="bg-white dark:bg-[#111827] border border-slate-200/80 dark:border-white/[0.08] rounded-2xl overflow-hidden print-avoid-break">
         <div className="relative min-h-[360px] sm:min-h-[420px] p-6 sm:p-10 flex flex-col justify-between">
           {/* Topo Direito — Logo Oficial Plataforma Excelência */}
@@ -108,12 +108,12 @@ export function ReportCover2026({
             <BrandLogo size="pdf" />
           </div>
 
-          {/* Bloco Central — 4 Faixas Laterais + 2026 + Relatório do aluno */}
+          {/* Bloco Central — 4 Faixas Laterais + 2027 + Relatório do aluno */}
           <div className="flex items-stretch gap-5 sm:gap-8 my-6">
             <FourStripeBar orientation="vertical" className="w-8 sm:w-12 shrink-0 min-h-[160px]" />
             <div className="flex-1 flex flex-col justify-center max-w-xl">
               <span className="font-mono text-2xl sm:text-3xl font-extrabold text-[#06B6D4] tracking-widest mb-2">
-                2026
+                2027
               </span>
               <div className="h-[3px] bg-[#111322] dark:bg-slate-200 w-full mb-4" />
               <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-[#111322] dark:text-white leading-[1.06]">
@@ -147,7 +147,7 @@ export function ReportCover2026({
       {/* CONSOLIDADO DOS DADOS REAIS DO ALUNO */}
       <section className="bg-white dark:bg-[#111827] border border-slate-200/80 dark:border-white/[0.08] rounded-2xl p-4 sm:p-6 space-y-6">
         <h3 className="text-base font-bold text-[#0F172A] dark:text-[#F8FAFC] border-b border-slate-200/80 dark:border-white/[0.08] pb-3">
-          Síntese Consolidada do Ciclo 2026
+          Síntese Consolidada do Ciclo 2027
         </h3>
 
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">

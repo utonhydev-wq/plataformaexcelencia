@@ -243,7 +243,7 @@ export function CurriculumModule() {
                 </button>
               </form>
 
-              <div className="divide-y divide-slate-100 dark:divide-white/[0.06] max-h-[520px] overflow-y-auto pr-1">
+              <div className="divide-y divide-slate-100 dark:divide-white/[0.06] max-h-[520px] overflow-y-auto overflow-x-hidden pr-1">
                 {selectedSubject.topics.map((topic, idx) => {
                   const isRenaming = editingTopicId === topic.id;
                   return (

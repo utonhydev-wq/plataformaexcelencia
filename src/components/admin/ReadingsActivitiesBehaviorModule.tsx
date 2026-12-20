@@ -18,7 +18,12 @@ import type {
   BehaviorRecord,
   BehaviorType,
 } from '../../types/academic';
-import { EmptyChartState, PortalChartTooltip } from '../common/ChartPrimitives';
+import {
+  EmptyChartState,
+  PORTAL_TOOLTIP_PROPS,
+  PortalChartTooltip,
+  useChartAnimationProps,
+} from '../common/ChartPrimitives';
 import { RowActionsMenu } from '../common/RowActionsMenu';
 import { SlideOverDrawer } from '../common/SlideOverDrawer';
 
@@ -53,6 +58,7 @@ const BEHAVIOR_TYPES: BehaviorType[] = [
 
 export function ReadingsModule({ selectedStudentId }: { selectedStudentId: string }) {
   const { state, addReading, deleteReading, notify } = usePortal();
+  const chartAnim = useChartAnimationProps();
   const defaultSt = selectedStudentId !== 'all' ? selectedStudentId : state.students[0]?.id ?? '';
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [studentId, setStudentId] = useState(defaultSt);
@@ -114,7 +120,7 @@ export function ReadingsModule({ selectedStudentId }: { selectedStudentId: strin
         <button
           type="button"
           onClick={() => setDrawerOpen(true)}
-          className="min-h-[44px] px-4 py-2 rounded-xl bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] text-white text-sm font-semibold inline-flex items-center gap-2 cursor-pointer self-start sm:self-auto"
+          className="min-h-[44px] px-4 py-2 rounded-xl bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] text-white text-sm font-semibold inline-flex items-center gap-2 ui-interactive cursor-pointer self-start sm:self-auto"
         >
           <Plus className="w-4 h-4" />
           Nova Leitura
@@ -141,7 +147,7 @@ export function ReadingsModule({ selectedStudentId }: { selectedStudentId: strin
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.18)" />
                 <XAxis dataKey="data" tick={{ fontSize: 11 }} />
                 <YAxis tick={{ fontSize: 11 }} />
-                <Tooltip content={<PortalChartTooltip unit=" págs" />} />
+                <Tooltip {...PORTAL_TOOLTIP_PROPS} content={<PortalChartTooltip unit=" págs" />} />
                 <Area
                   type="monotone"
                   dataKey="acumulado"
@@ -149,6 +155,7 @@ export function ReadingsModule({ selectedStudentId }: { selectedStudentId: strin
                   stroke="#06B6D4"
                   fill="#06B6D4"
                   fillOpacity={0.18}
+                  {...chartAnim}
                 />
               </AreaChart>
             </ResponsiveContainer>
@@ -279,6 +286,7 @@ export function ReadingsModule({ selectedStudentId }: { selectedStudentId: strin
 
 export function ActivitiesModule({ selectedStudentId }: { selectedStudentId: string }) {
   const { state, addActivity, updateActivityStatus, deleteActivity, notify } = usePortal();
+  const chartAnim = useChartAnimationProps();
   const defaultSt = selectedStudentId !== 'all' ? selectedStudentId : state.students[0]?.id ?? '';
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
@@ -286,7 +294,7 @@ export function ActivitiesModule({ selectedStudentId }: { selectedStudentId: str
   const [subjectId, setSubjectId] = useState(state.subjects[0]?.id ?? '');
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<ActivityCategory>('Pesquisa');
-  const [dueDate, setDueDate] = useState('2026-06-15');
+  const [dueDate, setDueDate] = useState('2027-06-15');
   const [description, setDescription] = useState('');
 
   const handleAdd = (e: React.FormEvent) => {
@@ -345,7 +353,7 @@ export function ActivitiesModule({ selectedStudentId }: { selectedStudentId: str
         <button
           type="button"
           onClick={() => setDrawerOpen(true)}
-          className="min-h-[44px] px-4 py-2 rounded-xl bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] text-white text-sm font-semibold inline-flex items-center gap-2 cursor-pointer self-start sm:self-auto"
+          className="min-h-[44px] px-4 py-2 rounded-xl bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] text-white text-sm font-semibold inline-flex items-center gap-2 ui-interactive cursor-pointer self-start sm:self-auto"
         >
           <Plus className="w-4 h-4" />
           Nova Atividade
@@ -362,8 +370,8 @@ export function ActivitiesModule({ selectedStudentId }: { selectedStudentId: str
               <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.18)" />
               <XAxis dataKey="name" tick={{ fontSize: 11 }} />
               <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
-              <Tooltip content={<PortalChartTooltip />} />
-              <Bar dataKey="quantidade" name="Atividades" fill="#3B49DF" radius={[6, 6, 0, 0]} />
+              <Tooltip {...PORTAL_TOOLTIP_PROPS} content={<PortalChartTooltip />} />
+              <Bar dataKey="quantidade" name="Atividades" fill="#3B49DF" radius={[6, 6, 0, 0]} {...chartAnim} />
             </BarChart>
           </ResponsiveContainer>
         </div>

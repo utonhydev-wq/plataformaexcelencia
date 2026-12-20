@@ -33,22 +33,27 @@ import {
 import { MASTERY_CELL_CLASSES } from '../admin/MasteryDifficultyProductivityModule';
 import {
   EmptyChartState,
+  GpuProgressBar,
+  PORTAL_TOOLTIP_PROPS,
   PortalChartTooltip,
+  masteryLevelColor,
   semanticPerformanceColor,
   semanticPerformanceLabel,
   semanticPerformanceTextClass,
+  useChartAnimationProps,
 } from '../common/ChartPrimitives';
+import { StudentDashboardSkeleton } from '../common/DashboardSkeletons';
 import { ImageLightbox } from '../common/ImageLightbox';
 import { ReportCover2026 } from '../common/ReportCover2026';
 
 const MONTH_OPTIONS = [
-  { value: 'all', label: 'Todo o ciclo 2026' },
-  { value: '2026-01', label: 'Janeiro 2026' },
-  { value: '2026-02', label: 'Fevereiro 2026' },
-  { value: '2026-03', label: 'Março 2026' },
-  { value: '2026-04', label: 'Abril 2026' },
-  { value: '2026-05', label: 'Maio 2026' },
-  { value: '2026-06', label: 'Junho 2026' },
+  { value: 'all', label: 'Todo o ciclo 2027' },
+  { value: '2027-01', label: 'Janeiro 2027' },
+  { value: '2027-02', label: 'Fevereiro 2027' },
+  { value: '2027-03', label: 'Março 2027' },
+  { value: '2027-04', label: 'Abril 2027' },
+  { value: '2027-05', label: 'Maio 2027' },
+  { value: '2027-06', label: 'Junho 2027' },
 ];
 
 export function StudentDashboardView({
@@ -58,7 +63,8 @@ export function StudentDashboardView({
   student: Student;
   onNavigate: (m: StudentModuleId) => void;
 }) {
-  const { state } = usePortal();
+  const { state, isLoadingData } = usePortal();
+  const chartAnim = useChartAnimationProps();
   const [selectedMonth, setSelectedMonth] = useState<string>('all');
 
   const matchMonth = (iso: string) => selectedMonth === 'all' || iso.startsWith(selectedMonth);
@@ -120,6 +126,10 @@ export function StudentDashboardView({
 
   const firstName = student.fullName.replace(' (Demo)', '').split(' ')[0];
 
+  if (isLoadingData) {
+    return <StudentDashboardSkeleton />;
+  }
+
   return (
     <div className="space-y-6">
       {/* Cabeçalho simples com saudação, código e seletor de mês */}
@@ -180,9 +190,12 @@ export function StudentDashboardView({
         </section>
       )}
 
-      {/* 4 cards de KPI enxutos */}
+      {/* 4 cards de KPI enxutos — entrada escalonada sutil (0/40/80/120ms) apenas no mount inicial */}
       <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:shadow-none">
+        <div
+          className="kpi-stagger bg-white dark:bg-[#111827] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:shadow-none"
+          style={{ animationDelay: '0ms' }}
+        >
           <div className="text-xs font-medium text-[#475569] dark:text-[#94A3B8]">Média Geral</div>
           <div
             className={`text-2xl sm:text-3xl font-bold tabular-nums mt-2 ${semanticPerformanceTextClass(
@@ -196,7 +209,10 @@ export function StudentDashboardView({
           </div>
         </div>
 
-        <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:shadow-none">
+        <div
+          className="kpi-stagger bg-white dark:bg-[#111827] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:shadow-none"
+          style={{ animationDelay: '40ms' }}
+        >
           <div className="text-xs font-medium text-[#475569] dark:text-[#94A3B8]">Redação</div>
           <div className="text-2xl sm:text-3xl font-bold tabular-nums text-[#0F172A] dark:text-[#F8FAFC] mt-2">
             {acad.essaysAvgScore ?? '—'}
@@ -206,7 +222,10 @@ export function StudentDashboardView({
           </div>
         </div>
 
-        <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:shadow-none">
+        <div
+          className="kpi-stagger bg-white dark:bg-[#111827] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:shadow-none"
+          style={{ animationDelay: '80ms' }}
+        >
           <div className="text-xs font-medium text-[#475569] dark:text-[#94A3B8]">Frequência</div>
           <div
             className={`text-2xl sm:text-3xl font-bold tabular-nums mt-2 ${semanticPerformanceTextClass(
@@ -220,7 +239,10 @@ export function StudentDashboardView({
           </div>
         </div>
 
-        <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:shadow-none">
+        <div
+          className="kpi-stagger bg-white dark:bg-[#111827] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:shadow-none"
+          style={{ animationDelay: '120ms' }}
+        >
           <div className="text-xs font-medium text-[#475569] dark:text-[#94A3B8]">
             Questões no Mês
           </div>
@@ -270,7 +292,10 @@ export function StudentDashboardView({
                   <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.18)" />
                   <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#94A3B8' }} />
                   <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: '#94A3B8' }} unit="%" />
-                  <Tooltip content={<PortalChartTooltip unit="%" showDeltaKey="delta" />} />
+                  <Tooltip
+                    {...PORTAL_TOOLTIP_PROPS}
+                    content={<PortalChartTooltip unit="%" showDeltaKey="delta" />}
+                  />
                   <Line
                     type="monotone"
                     dataKey="scorePct"
@@ -279,6 +304,7 @@ export function StudentDashboardView({
                     strokeWidth={2.5}
                     dot={{ r: 4, fill: '#3B49DF', strokeWidth: 2, stroke: '#ffffff' }}
                     activeDot={{ r: 6 }}
+                    {...chartAnim}
                   />
                 </LineChart>
               </ResponsiveContainer>
@@ -324,12 +350,13 @@ export function StudentDashboardView({
                           {pct}%
                         </span>
                       </div>
-                      <div className="h-1.5 rounded-full bg-slate-100 dark:bg-[#1B2436] overflow-hidden">
-                        <div
-                          className="h-full rounded-full"
-                          style={{ width: `${pct}%`, backgroundColor: semanticPerformanceColor(pct) }}
-                        />
-                      </div>
+                      <GpuProgressBar
+                        value={pct}
+                        max={100}
+                        color={semanticPerformanceColor(pct)}
+                        heightClass="h-1.5"
+                        label={`Progresso de ${g.title}`}
+                      />
                     </div>
                   );
                 })}
@@ -392,7 +419,7 @@ export function StudentReportView({ student }: { student: Student }) {
     return (
       <div className="bg-white dark:bg-[#111827] border border-slate-200/80 dark:border-white/[0.08] rounded-2xl p-8 text-center space-y-2">
         <h2 className="text-base font-bold text-[#0F172A] dark:text-[#F8FAFC]">
-          Relatório 2026 em atualização
+          Relatório 2027 em atualização
         </h2>
         <p className="text-xs text-slate-500 dark:text-[#94A3B8]">
           O Prof. Felipe Henry ainda não liberou a publicação do seu relatório consolidado.
@@ -412,6 +439,7 @@ export function StudentReportView({ student }: { student: Student }) {
 
 export function StudentPerformanceView({ student }: { student: Student }) {
   const { state } = usePortal();
+  const chartAnim = useChartAnimationProps();
   const assess = state.assessments.filter((a) => a.studentId === student.id && a.isPublished);
   const essays = state.essays
     .filter((e) => e.studentId === student.id && e.isPublished)
@@ -485,8 +513,15 @@ export function StudentPerformanceView({ student }: { student: Student }) {
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.2)" />
                 <XAxis dataKey="name" tick={{ fontSize: 11 }} />
                 <YAxis domain={[0, 1000]} tick={{ fontSize: 11 }} />
-                <Tooltip />
-                <Line type="monotone" dataKey="nota" name="Minha Nota" stroke="#241EA8" strokeWidth={2.5} />
+                <Tooltip {...PORTAL_TOOLTIP_PROPS} content={<PortalChartTooltip unit=" pts" />} />
+                <Line
+                  type="monotone"
+                  dataKey="nota"
+                  name="Minha Nota"
+                  stroke="#241EA8"
+                  strokeWidth={2.5}
+                  {...chartAnim}
+                />
               </LineChart>
             </ResponsiveContainer>
           </div>
@@ -500,8 +535,15 @@ export function StudentPerformanceView({ student }: { student: Student }) {
                 <PolarGrid stroke="rgba(148,163,184,0.3)" />
                 <PolarAngleAxis dataKey="area" tick={{ fontSize: 11 }} />
                 <PolarRadiusAxis domain={[0, 100]} tick={{ fontSize: 10 }} />
-                <Tooltip />
-                <Radar dataKey="meuDesempenho" name="Aproveitamento %" stroke="#06B6D4" fill="#06B6D4" fillOpacity={0.25} />
+                <Tooltip {...PORTAL_TOOLTIP_PROPS} content={<PortalChartTooltip unit="%" />} />
+                <Radar
+                  dataKey="meuDesempenho"
+                  name="Aproveitamento %"
+                  stroke="#06B6D4"
+                  fill="#06B6D4"
+                  fillOpacity={0.25}
+                  {...chartAnim}
+                />
               </RadarChart>
             </ResponsiveContainer>
           </div>
@@ -515,8 +557,8 @@ export function StudentPerformanceView({ student }: { student: Student }) {
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.2)" />
                 <XAxis type="number" domain={[0, 100]} tick={{ fontSize: 11 }} />
                 <YAxis type="category" dataKey="subjectName" width={96} tick={{ fontSize: 11 }} />
-                <Tooltip />
-                <Bar dataKey="combinedPct" name="Aproveitamento %" radius={[0, 4, 4, 0]}>
+                <Tooltip {...PORTAL_TOOLTIP_PROPS} content={<PortalChartTooltip unit="%" />} />
+                <Bar dataKey="combinedPct" name="Aproveitamento %" radius={[0, 4, 4, 0]} {...chartAnim}>
                   {subjPerf.map((s, i) => (
                     <Cell key={i} fill={s.colorHex} />
                   ))}
@@ -534,8 +576,16 @@ export function StudentPerformanceView({ student }: { student: Student }) {
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.2)" />
                 <XAxis dataKey="data" tick={{ fontSize: 11 }} />
                 <YAxis tick={{ fontSize: 11 }} />
-                <Tooltip />
-                <Area type="monotone" dataKey="acumulado" name="Páginas" stroke="#22C55E" fill="#22C55E" fillOpacity={0.2} />
+                <Tooltip {...PORTAL_TOOLTIP_PROPS} content={<PortalChartTooltip unit=" págs" />} />
+                <Area
+                  type="monotone"
+                  dataKey="acumulado"
+                  name="Páginas"
+                  stroke="#22C55E"
+                  fill="#22C55E"
+                  fillOpacity={0.2}
+                  {...chartAnim}
+                />
               </AreaChart>
             </ResponsiveContainer>
           </div>
@@ -558,9 +608,15 @@ export function StudentPerformanceView({ student }: { student: Student }) {
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.2)" />
                 <XAxis dataKey="indicador" tick={{ fontSize: 11 }} />
                 <YAxis domain={[0, 100]} tick={{ fontSize: 11 }} />
-                <Tooltip />
-                <Bar dataKey="Voce" name="Seu Resultado" fill="#241EA8" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="MediaAnonimaTurma" name="Média Anônima da Turma" fill="#94A3B8" radius={[4, 4, 0, 0]} />
+                <Tooltip {...PORTAL_TOOLTIP_PROPS} content={<PortalChartTooltip unit="%" />} />
+                <Bar dataKey="Voce" name="Seu Resultado" fill="#241EA8" radius={[4, 4, 0, 0]} {...chartAnim} />
+                <Bar
+                  dataKey="MediaAnonimaTurma"
+                  name="Média Anônima da Turma"
+                  fill="#94A3B8"
+                  radius={[4, 4, 0, 0]}
+                  {...chartAnim}
+                />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -572,6 +628,7 @@ export function StudentPerformanceView({ student }: { student: Student }) {
 
 export function StudentSubjectsView({ student }: { student: Student }) {
   const { state } = usePortal();
+  const chartAnim = useChartAnimationProps();
   const [search, setSearch] = useState('');
   const [sortBy, setSortBy] = useState<'curricular' | 'priority'>('curricular');
 
@@ -667,8 +724,8 @@ export function StudentSubjectsView({ student }: { student: Student }) {
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.18)" />
                 <XAxis type="number" domain={[0, 100]} tick={{ fontSize: 11, fill: '#94A3B8' }} unit="%" />
                 <YAxis type="category" dataKey="name" width={120} tick={{ fontSize: 11, fill: '#94A3B8' }} />
-                <Tooltip content={<PortalChartTooltip unit="%" />} />
-                <Bar dataKey="aproveitamento" name="Aproveitamento" radius={[0, 6, 6, 0]}>
+                <Tooltip {...PORTAL_TOOLTIP_PROPS} content={<PortalChartTooltip unit="%" />} />
+                <Bar dataKey="aproveitamento" name="Aproveitamento" radius={[0, 6, 6, 0]} {...chartAnim}>
                   {chartRows.map((entry, idx) => (
                     <Cell key={idx} fill={entry.color} />
                   ))}
@@ -815,11 +872,19 @@ export function StudentMasteryView({ student }: { student: Student }) {
           const rec = map.get(t.id);
           const lvl: MasteryLevel = rec?.masteryLevel ?? 1;
           return (
-            <div key={t.id} className={`rounded-2xl border p-4 space-y-1.5 ${MASTERY_CELL_CLASSES[lvl]}`}>
+            <div key={t.id} className={`rounded-2xl border p-4 space-y-2 color-transition ${MASTERY_CELL_CLASSES[lvl]}`}>
               <div className="flex justify-between gap-2 text-sm font-bold">
                 <span>{t.title}</span>
-                <span className="font-mono tabular-nums shrink-0">N{lvl}</span>
+                <span className="font-mono tabular-nums shrink-0">N{lvl}/6</span>
               </div>
+              <GpuProgressBar
+                value={lvl}
+                max={6}
+                color={masteryLevelColor(lvl)}
+                heightClass="h-1.5"
+                trackClassName="bg-black/10 dark:bg-white/10"
+                label={`Domínio de ${t.title}: nível ${lvl} de 6`}
+              />
               <div className="text-xs opacity-90">{MASTERY_LABELS[lvl]}</div>
               {rec?.recommendations && (
                 <p className="text-xs pt-1 opacity-90">Recomendação: {rec.recommendations}</p>
@@ -872,6 +937,7 @@ export function StudentDifficultiesView({ student }: { student: Student }) {
 
 export function StudentEssaysView({ student }: { student: Student }) {
   const { state } = usePortal();
+  const chartAnim = useChartAnimationProps();
   const [comp, setComp] = useState<'c1' | 'c2' | 'c3' | 'c4' | 'c5'>('c1');
   const [lightbox, setLightbox] = useState<{ label: string; dataUrl: string } | null>(null);
   const essays = state.essays
@@ -947,7 +1013,7 @@ export function StudentEssaysView({ student }: { student: Student }) {
                       key={img.id}
                       type="button"
                       onClick={() => setLightbox({ label: img.label, dataUrl: img.dataUrl })}
-                      className="min-h-[40px] px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 hover:border-[#241EA8] cursor-pointer"
+                      className="min-h-[40px] px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 hover:border-[#241EA8] ui-press cursor-pointer"
                     >
                       <ImageIcon className="w-3.5 h-3.5 text-[#241EA8]" />
                       Ver Foto da Redação
@@ -994,8 +1060,8 @@ export function StudentEssaysView({ student }: { student: Student }) {
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.2)" />
                 <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11 }} />
                 <YAxis type="category" dataKey="name" width={135} tick={{ fontSize: 11 }} />
-                <Tooltip />
-                <Bar dataKey="count" name="Ocorrências" fill="#EC4899" radius={[0, 4, 4, 0]} />
+                <Tooltip {...PORTAL_TOOLTIP_PROPS} content={<PortalChartTooltip unit=" ocorr." />} />
+                <Bar dataKey="count" name="Ocorrências" fill="#EC4899" radius={[0, 4, 4, 0]} {...chartAnim} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -1069,6 +1135,7 @@ export function StudentQuestionsView({ student }: { student: Student }) {
 
 export function StudentAttendanceView({ student }: { student: Student }) {
   const { state } = usePortal();
+  const chartAnim = useChartAnimationProps();
   const rows = state.attendance
     .filter((a) => a.studentId === student.id && a.isPublished)
     .sort((a, b) => b.classDate.localeCompare(a.classDate));
@@ -1110,8 +1177,8 @@ export function StudentAttendanceView({ student }: { student: Student }) {
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.2)" />
                 <XAxis dataKey="name" tick={{ fontSize: 11 }} interval={0} />
                 <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
-                <Tooltip />
-                <Bar dataKey="valor" name="Aulas" radius={[4, 4, 0, 0]}>
+                <Tooltip {...PORTAL_TOOLTIP_PROPS} content={<PortalChartTooltip unit=" aula(s)" />} />
+                <Bar dataKey="valor" name="Aulas" radius={[4, 4, 0, 0]} {...chartAnim}>
                   {chartData.map((d, i) => (
                     <Cell key={i} fill={d.fill} />
                   ))}

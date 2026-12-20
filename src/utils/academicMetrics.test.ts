@@ -27,19 +27,33 @@ const defaultSettings: PlatformSettings = {
   attendanceTargetPct: 85,
 };
 
-test('generateNextStudentCode increments sequentially in PE-2026-XXXX format', () => {
+test('generateNextStudentCode increments sequentially in PE-2027-XXXX format', () => {
+  const code = generateNextStudentCode([
+    { studentCode: 'PE-2027-0001' } as never,
+    { studentCode: 'PE-2027-0002' } as never,
+  ]);
+  assert.equal(code, 'PE-2027-0003');
+  assert.equal(generateNextStudentCode([]), 'PE-2027-0001');
+});
+
+test('generateNextStudentCode starts cleanly at PE-2027-0001 when legacy PE-2026 students exist', () => {
   const code = generateNextStudentCode([
     { studentCode: 'PE-2026-0001' } as never,
-    { studentCode: 'PE-2026-0002' } as never,
+    { studentCode: 'PE-2026-0014' } as never,
   ]);
-  assert.equal(code, 'PE-2026-0003');
-  assert.equal(generateNextStudentCode([]), 'PE-2026-0001');
+  assert.equal(code, 'PE-2027-0001');
+
+  const mixed = generateNextStudentCode([
+    { studentCode: 'PE-2026-0009' } as never,
+    { studentCode: 'PE-2027-0002' } as never,
+  ]);
+  assert.equal(mixed, 'PE-2027-0003');
 });
 
 test('calculateEssayDelayDays returns 0 when on time and positive ceiling days when late', () => {
-  assert.equal(calculateEssayDelayDays('2026-03-10T23:59', '2026-03-10T18:00'), 0);
-  assert.equal(calculateEssayDelayDays('2026-03-10T18:00', '2026-03-13T18:00'), 3);
-  assert.equal(calculateEssayDelayDays('2026-03-10T18:00', null), 0);
+  assert.equal(calculateEssayDelayDays('2027-03-10T23:59', '2027-03-10T18:00'), 0);
+  assert.equal(calculateEssayDelayDays('2027-03-10T18:00', '2027-03-13T18:00'), 3);
+  assert.equal(calculateEssayDelayDays('2027-03-10T18:00', null), 0);
 });
 
 test('calculateEssayTotalScore sums C1-C5 and zeroes out annulled or blank essays', () => {
@@ -80,7 +94,7 @@ test('calculateAcademicAverage separates academic grades and applies configurabl
         subjectId: 'sub-matematica',
         title: 'Simulado 1',
         assessmentType: 'Simulado',
-        assessmentDate: '2026-03-01',
+        assessmentDate: '2027-03-01',
         score: 80,
         maxScore: 100,
         weight: 1,
@@ -93,10 +107,10 @@ test('calculateAcademicAverage separates academic grades and applies configurabl
         id: 'e1',
         studentId: 's1',
         theme: 'Tema 1',
-        sentAt: '2026-03-01',
-        dueAt: '2026-03-05',
-        submittedAt: '2026-03-05',
-        correctedAt: '2026-03-07',
+        sentAt: '2027-03-01',
+        dueAt: '2027-03-05',
+        submittedAt: '2027-03-05',
+        correctedAt: '2027-03-07',
         completionMinutes: 90,
         isDelivered: true,
         isAnnulled: false,
@@ -133,10 +147,10 @@ test('calculateAcademicAverage separates academic grades and applies configurabl
 
 test('calculateAttendanceStats clearly differentiates unjustified vs justified/illness absences', () => {
   const stats = calculateAttendanceStats([
-    { id: '1', studentId: 's1', subjectId: 'sub', classDate: '2026-03-01', classTime: '14:00', contentTaught: 'A', status: 'Presença', observations: '', isPublished: true },
-    { id: '2', studentId: 's1', subjectId: 'sub', classDate: '2026-03-02', classTime: '14:00', contentTaught: 'B', status: 'Falta', observations: '', isPublished: true },
-    { id: '3', studentId: 's1', subjectId: 'sub', classDate: '2026-03-03', classTime: '14:00', contentTaught: 'C', status: 'Falta Justificada', observations: '', isPublished: true },
-    { id: '4', studentId: 's1', subjectId: 'sub', classDate: '2026-03-04', classTime: '14:00', contentTaught: 'D', status: 'Doença', observations: '', isPublished: true },
+    { id: '1', studentId: 's1', subjectId: 'sub', classDate: '2027-03-01', classTime: '14:00', contentTaught: 'A', status: 'Presença', observations: '', isPublished: true },
+    { id: '2', studentId: 's1', subjectId: 'sub', classDate: '2027-03-02', classTime: '14:00', contentTaught: 'B', status: 'Falta', observations: '', isPublished: true },
+    { id: '3', studentId: 's1', subjectId: 'sub', classDate: '2027-03-03', classTime: '14:00', contentTaught: 'C', status: 'Falta Justificada', observations: '', isPublished: true },
+    { id: '4', studentId: 's1', subjectId: 'sub', classDate: '2027-03-04', classTime: '14:00', contentTaught: 'D', status: 'Doença', observations: '', isPublished: true },
   ]);
   assert.equal(stats.unjustifiedAbsences, 1);
   assert.equal(stats.justifiedAbsences, 1);
@@ -154,7 +168,7 @@ test('calculateProductivityIndex does not penalize unproposed activities', () =>
         id: 'q1',
         studentId: 's1',
         subjectId: 'sub-matematica',
-        logDate: '2026-03-10',
+        logDate: '2027-03-10',
         totalQuestions: 120,
         correctAnswers: 90,
         difficulty: 'Média',

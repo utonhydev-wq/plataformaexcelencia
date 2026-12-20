@@ -23,6 +23,7 @@ import {
   readPwaDismissedAt,
   savePwaDismissedNow,
 } from '../../utils/pwaHelpers';
+import { useAnimatedPresence } from '../../utils/motionConfig';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -195,7 +196,7 @@ export function PwaInstallButton() {
       onClick={() => void triggerInstall()}
       aria-label="Baixar App da Plataforma Excelência"
       title="Instalar aplicativo na tela inicial"
-      className="min-h-[44px] px-2.5 sm:px-3.5 py-2 rounded-xl border border-[#241EA8]/25 dark:border-[#7C86FF]/30 bg-[#241EA8]/[0.08] dark:bg-[#3B49DF]/18 hover:bg-[#241EA8]/[0.14] dark:hover:bg-[#3B49DF]/28 text-[11px] sm:text-xs font-semibold text-[#241EA8] dark:text-[#C7CEFF] inline-flex items-center gap-1 sm:gap-1.5 color-transition cursor-pointer whitespace-nowrap shrink-0"
+      className="min-h-[44px] px-2.5 sm:px-3.5 py-2 rounded-xl border border-[#241EA8]/25 dark:border-[#7C86FF]/30 bg-[#241EA8]/[0.08] dark:bg-[#3B49DF]/18 hover:bg-[#241EA8]/[0.14] dark:hover:bg-[#3B49DF]/28 text-[11px] sm:text-xs font-semibold text-[#241EA8] dark:text-[#C7CEFF] inline-flex items-center gap-1 sm:gap-1.5 ui-press cursor-pointer whitespace-nowrap shrink-0"
     >
       <Download className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
       <span>Baixar App</span>
@@ -205,14 +206,19 @@ export function PwaInstallButton() {
 
 export function PwaInstallBanner() {
   const { bannerVisible, isIOS, triggerInstall, dismissBanner } = usePwaInstall();
+  const { shouldRender, isEntering } = useAnimatedPresence(bannerVisible, 200);
 
-  if (!bannerVisible) return null;
+  if (!shouldRender) return null;
 
   return (
     <aside
       role="region"
       aria-label="Instalar aplicativo da Plataforma Excelência"
-      className="fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] sm:bottom-20 left-3 right-3 sm:left-auto sm:right-6 sm:w-[392px] z-40 no-print"
+      className={`fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] sm:bottom-20 left-3 right-3 sm:left-auto sm:right-6 sm:w-[392px] z-40 no-print toast-motion ${
+        isEntering
+          ? 'opacity-100 translate-y-0 pointer-events-auto'
+          : 'opacity-0 translate-y-3 pointer-events-none'
+      }`}
     >
       <div className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-white/[0.12] shadow-2xl shadow-slate-900/15 dark:shadow-black/50 p-3.5 sm:p-4">
         <div className="flex items-start gap-3.5">
@@ -232,7 +238,7 @@ export function PwaInstallBanner() {
                 type="button"
                 onClick={dismissBanner}
                 aria-label="Fechar aviso de instalação"
-                className="-mt-1.5 -mr-1.5 min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.06] cursor-pointer shrink-0"
+                className="-mt-1.5 -mr-1.5 min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.06] ui-press cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -244,7 +250,7 @@ export function PwaInstallBanner() {
               <button
                 type="button"
                 onClick={() => void triggerInstall()}
-                className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#241EA8] hover:bg-[#1D188B] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CF0] text-white text-xs font-semibold inline-flex items-center gap-1.5 color-transition cursor-pointer whitespace-nowrap"
+                className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#241EA8] hover:bg-[#1D188B] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CF0] text-white text-xs font-semibold inline-flex items-center gap-1.5 ui-interactive cursor-pointer whitespace-nowrap"
               >
                 <Download className="w-3.5 h-3.5 shrink-0" />
                 <span>{isIOS ? 'Como instalar no iPhone' : 'Instalar agora'}</span>
@@ -252,7 +258,7 @@ export function PwaInstallBanner() {
               <button
                 type="button"
                 onClick={dismissBanner}
-                className="min-h-[40px] px-3 py-2 rounded-xl text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-[#0F172A] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.06] color-transition cursor-pointer whitespace-nowrap"
+                className="min-h-[40px] px-3 py-2 rounded-xl text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-[#0F172A] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.06] ui-press cursor-pointer whitespace-nowrap"
               >
                 Agora não
               </button>
@@ -266,19 +272,24 @@ export function PwaInstallBanner() {
 
 function PwaInstallGuideModal() {
   const { guideOpen, isIOS, closeGuide } = usePwaInstall();
+  const { shouldRender, isEntering } = useAnimatedPresence(guideOpen, 200);
 
-  if (!guideOpen) return null;
+  if (!shouldRender) return null;
 
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="pwa-install-guide-title"
-      className="fixed inset-0 z-[60] bg-slate-950/70 flex items-end sm:items-center justify-center p-4 pb-[max(1rem,env(safe-area-inset-bottom))] no-print"
+      className={`fixed inset-0 z-[60] bg-slate-950/70 flex items-end sm:items-center justify-center p-4 pb-[max(1rem,env(safe-area-inset-bottom))] no-print backdrop-fade ${
+        isEntering ? 'opacity-100' : 'opacity-0 pointer-events-none'
+      }`}
       onClick={closeGuide}
     >
       <div
-        className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-white/[0.1] shadow-2xl"
+        className={`w-full max-w-md max-h-[90dvh] overflow-y-auto overflow-x-hidden rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-white/[0.1] shadow-2xl modal-panel ${
+          isEntering ? 'opacity-100 scale-100 translate-y-0' : 'opacity-0 scale-[0.97] translate-y-2'
+        }`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-5 py-4 border-b border-slate-200 dark:border-white/[0.08] flex items-center justify-between gap-3">
@@ -379,7 +390,7 @@ function PwaInstallGuideModal() {
           <button
             type="button"
             onClick={closeGuide}
-            className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#241EA8] hover:bg-[#1D188B] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CF0] text-white text-sm font-semibold color-transition cursor-pointer"
+            className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#241EA8] hover:bg-[#1D188B] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CF0] text-white text-sm font-semibold ui-interactive cursor-pointer"
           >
             Entendi
           </button>

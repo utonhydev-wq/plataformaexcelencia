@@ -21,6 +21,7 @@ test('normalizePrivateKey unescapes literal \\n sequences and strips wrapping qu
 
 test('isValidDocumentId accepts safe Firestore IDs and rejects traversal or injection', () => {
   assert.equal(isValidDocumentId('uid_abc-12345'), true);
+  assert.equal(isValidDocumentId('PE-2027-0001'), true);
   assert.equal(isValidDocumentId('PE-2026-0001'), true);
   assert.equal(isValidDocumentId('../users/admin'), false);
   assert.equal(isValidDocumentId('student/nested'), false);

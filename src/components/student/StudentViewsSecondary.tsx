@@ -4,6 +4,7 @@ import { usePortal } from '../../services/dataStore';
 import { DEFAULT_PDF_BLOCKS, exportStudentInstitutionalPdf } from '../../services/exportService';
 import type { Student } from '../../types/academic';
 import { calculateProductivityIndex } from '../../utils/academicMetrics';
+import { GpuProgressBar } from '../common/ChartPrimitives';
 
 const CARD_CLASS =
   'bg-white dark:bg-[#111827] border border-slate-200 dark:border-white/[0.08] rounded-2xl shadow-xs dark:shadow-none';
@@ -134,9 +135,7 @@ export function StudentGoalsView({ student }: { student: Student }) {
                 {g.category} · Prazo: {g.dueDate} · {g.status}
               </div>
               <div className="text-sm font-bold text-[#0F172A] dark:text-[#F8FAFC]">{g.title}</div>
-              <div className="h-2 rounded-full bg-slate-100 dark:bg-[#1B2436] overflow-hidden">
-                <div className="h-full bg-[#241EA8] dark:bg-[#3B49DF]" style={{ width: `${pct}%` }} />
-              </div>
+              <GpuProgressBar value={pct} max={100} heightClass="h-2" label={`Progresso de ${g.title}`} />
               <div className="text-xs font-mono tabular-nums text-slate-600 dark:text-slate-300">
                 {g.currentValue} / {g.targetValue} {g.unit} ({pct}%)
               </div>
@@ -258,7 +257,7 @@ export function StudentBulletinsView({ student }: { student: Student }) {
                   recordAuditExport(`Boletim PDF baixado pelo aluno ${student.studentCode}`);
                   notify('Boletim PDF baixado');
                 }}
-                className="min-h-[44px] px-4 py-2 rounded-xl bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] text-white text-xs font-semibold inline-flex items-center gap-2 cursor-pointer"
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] text-white text-xs font-semibold inline-flex items-center gap-2 ui-interactive cursor-pointer"
               >
                 <Download className="w-4 h-4" /> Baixar PDF
               </button>
@@ -316,7 +315,7 @@ export function StudentNoticesView({ student }: { student: Student }) {
                 className={`min-h-[42px] px-3.5 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 ${
                   isRead
                     ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-900/60'
-                    : 'bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] text-white cursor-pointer'
+                    : 'bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] text-white ui-interactive cursor-pointer'
                 }`}
               >
                 <Check className="w-3.5 h-3.5" />
@@ -433,7 +432,7 @@ export function StudentHistoryView({
           </div>
           <button
             type="submit"
-            className="min-h-[44px] px-4 py-2 rounded-xl bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] text-white text-xs font-semibold cursor-pointer"
+            className="min-h-[44px] px-4 py-2 rounded-xl bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] text-white text-xs font-semibold ui-interactive cursor-pointer"
           >
             Atualizar Senha
           </button>

@@ -28,8 +28,12 @@ import {
 import { calculateProductivityIndex, suggestMasteryLevel } from '../../utils/academicMetrics';
 import {
   EmptyChartState,
+  GpuProgressBar,
+  PORTAL_TOOLTIP_PROPS,
   PortalChartTooltip,
+  masteryLevelColor,
   semanticPerformanceColor,
+  useChartAnimationProps,
 } from '../common/ChartPrimitives';
 import { SlideOverDrawer } from '../common/SlideOverDrawer';
 
@@ -188,12 +192,21 @@ export function MasteryMapModule({ selectedStudentId }: { selectedStudentId: str
           return (
             <div
               key={topic.id}
-              className={`rounded-2xl border p-4 space-y-3 ${MASTERY_CELL_CLASSES[level]}`}
+              className={`rounded-2xl border p-4 space-y-3 color-transition ${MASTERY_CELL_CLASSES[level]}`}
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="text-sm font-bold leading-snug">{topic.title}</div>
-                <span className="font-mono text-xs font-bold shrink-0">N{level}/6</span>
+                <span className="font-mono text-xs font-bold tabular-nums shrink-0">N{level}/6</span>
               </div>
+
+              <GpuProgressBar
+                value={level}
+                max={6}
+                color={masteryLevelColor(level)}
+                heightClass="h-1.5"
+                trackClassName="bg-black/10 dark:bg-white/10"
+                label={`Domínio de ${topic.title}: nível ${level} de 6`}
+              />
 
               <div className="text-[11px] opacity-90 flex flex-wrap gap-x-2">
                 <span>{MASTERY_LABELS[level]}</span>
@@ -231,7 +244,7 @@ export function MasteryMapModule({ selectedStudentId }: { selectedStudentId: str
                       type="button"
                       onClick={() => setTopicLevel(topic.id, n)}
                       aria-label={`Definir ${topic.title} como nível ${n}: ${MASTERY_LABELS[n]}`}
-                      className={`w-7 h-7 rounded-md text-[11px] font-mono font-bold cursor-pointer border ${
+                      className={`w-7 h-7 rounded-md text-[11px] font-mono font-bold ui-press cursor-pointer border ${
                         level === n
                           ? 'bg-[#241EA8] dark:bg-[#3B49DF] text-white border-[#241EA8] dark:border-[#3B49DF]'
                           : 'bg-white/75 dark:bg-[#090E1A]/40 border-current/20 hover:bg-white dark:hover:bg-[#090E1A]/70'
@@ -259,7 +272,7 @@ export function DifficultyMapModule({ selectedStudentId }: { selectedStudentId: 
   const [priority, setPriority] = useState<DifficultyPlan['priority']>('Alta');
   const [problemDescription, setProblemDescription] = useState('');
   const [revisionPlan, setRevisionPlan] = useState('');
-  const [reassessmentDue, setReassessmentDue] = useState('2026-06-20');
+  const [reassessmentDue, setReassessmentDue] = useState('2027-06-20');
 
   const handleAdd = (e: React.FormEvent) => {
     e.preventDefault();
@@ -307,7 +320,7 @@ export function DifficultyMapModule({ selectedStudentId }: { selectedStudentId: 
         <button
           type="button"
           onClick={() => setDrawerOpen(true)}
-          className="min-h-[44px] px-4 py-2 rounded-xl bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] text-white text-sm font-semibold inline-flex items-center gap-2 cursor-pointer self-start sm:self-auto"
+          className="min-h-[44px] px-4 py-2 rounded-xl bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] text-white text-sm font-semibold inline-flex items-center gap-2 ui-interactive cursor-pointer self-start sm:self-auto"
         >
           <Plus className="w-4 h-4" />
           Novo Plano de Revisão
@@ -530,6 +543,7 @@ export function DifficultyMapModule({ selectedStudentId }: { selectedStudentId: 
 
 export function ProductivityModule({ selectedStudentId }: { selectedStudentId: string }) {
   const { state } = usePortal();
+  const chartAnim = useChartAnimationProps();
   const studentsToShow =
     selectedStudentId === 'all'
       ? state.students.filter((s) => s.status === 'active')
@@ -593,8 +607,8 @@ export function ProductivityModule({ selectedStudentId }: { selectedStudentId: s
                       <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.18)" />
                       <XAxis dataKey="name" tick={{ fontSize: 11 }} />
                       <YAxis domain={[0, 100]} tick={{ fontSize: 11 }} />
-                      <Tooltip content={<PortalChartTooltip unit="%" />} />
-                      <Bar dataKey="pontuacao" name="Pontuação" radius={[6, 6, 0, 0]}>
+                      <Tooltip {...PORTAL_TOOLTIP_PROPS} content={<PortalChartTooltip unit="%" />} />
+                      <Bar dataKey="pontuacao" name="Pontuação" radius={[6, 6, 0, 0]} {...chartAnim}>
                         {chartRows.map((entry, idx) => (
                           <Cell key={idx} fill={entry.color} />
                         ))}
@@ -642,10 +656,10 @@ export function GoalsPlanningModule({ selectedStudentId }: { selectedStudentId: 
   const [goalTitle, setGoalTitle] = useState('');
   const [goalTarget, setGoalTarget] = useState('100');
   const [goalUnit, setGoalUnit] = useState('questões');
-  const [goalDue, setGoalDue] = useState('2026-06-30');
+  const [goalDue, setGoalDue] = useState('2027-06-30');
 
   const [schSub, setSchSub] = useState(state.subjects[0]?.id ?? '');
-  const [schDate, setSchDate] = useState('2026-05-26');
+  const [schDate, setSchDate] = useState('2027-05-26');
   const [schMin, setSchMin] = useState('60');
   const [schPriority, setSchPriority] = useState<StudyScheduleItem['priority']>('Alta');
   const [schNotes, setSchNotes] = useState('');
@@ -760,7 +774,7 @@ export function GoalsPlanningModule({ selectedStudentId }: { selectedStudentId: 
               />
               <button
                 type="submit"
-                className="min-h-[44px] px-3 py-2 rounded-xl bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] text-white text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
+                className="min-h-[44px] px-3 py-2 rounded-xl bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] text-white text-xs font-semibold inline-flex items-center justify-center gap-1 ui-interactive cursor-pointer"
               >
                 <Plus className="w-4 h-4" /> Criar
               </button>
@@ -792,12 +806,12 @@ export function GoalsPlanningModule({ selectedStudentId }: { selectedStudentId: 
                       <Trash2 className="w-4 h-4" />
                     </button>
                   </div>
-                  <div className="h-2 rounded-full bg-slate-100 dark:bg-[#1B2436] overflow-hidden">
-                    <div
-                      className="h-full bg-[#241EA8] dark:bg-[#3B49DF]"
-                      style={{ width: `${pct}%` }}
-                    />
-                  </div>
+                  <GpuProgressBar
+                    value={pct}
+                    max={100}
+                    heightClass="h-2"
+                    label={`Progresso da meta ${g.title}`}
+                  />
                   <div className="flex items-center justify-between text-xs font-mono tabular-nums">
                     <span className="text-slate-600 dark:text-slate-300">
                       {g.currentValue} / {g.targetValue} {g.unit} ({pct}%)
@@ -876,7 +890,7 @@ export function GoalsPlanningModule({ selectedStudentId }: { selectedStudentId: 
               </select>
               <button
                 type="submit"
-                className="sm:col-span-3 min-h-[44px] px-3 py-2 rounded-xl bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] text-white text-xs font-semibold cursor-pointer"
+                className="sm:col-span-3 min-h-[44px] px-3 py-2 rounded-xl bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] text-white text-xs font-semibold ui-interactive cursor-pointer"
               >
                 Agendar
               </button>

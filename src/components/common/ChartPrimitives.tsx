@@ -1,5 +1,35 @@
 import React from 'react';
 import { BarChart3, Plus } from 'lucide-react';
+import {
+  CHART_ANIMATION_DURATION_MS,
+  CHART_ANIMATION_EASING,
+  CHART_TOOLTIP_WRAPPER_STYLE,
+  computeProgressScaleX,
+  usePrefersReducedMotion,
+} from '../../utils/motionConfig';
+
+/**
+ * Props padronizados para tooltips do Recharts com resposta rápida (120ms, GPU-only).
+ */
+export const PORTAL_TOOLTIP_PROPS = {
+  wrapperStyle: CHART_TOOLTIP_WRAPPER_STYLE,
+  isAnimationActive: true,
+  animationDuration: 120,
+  animationEasing: 'ease-out' as const,
+};
+
+/**
+ * Props padronizados de animação de entrada única (580ms ease-out) para séries de gráficos,
+ * desativada automaticamente quando o aparelho tiver prefers-reduced-motion ativo.
+ */
+export function useChartAnimationProps() {
+  const reduced = usePrefersReducedMotion();
+  return {
+    isAnimationActive: !reduced,
+    animationDuration: CHART_ANIMATION_DURATION_MS,
+    animationEasing: CHART_ANIMATION_EASING,
+  };
+}
 
 /**
  * Cores semânticas consistentes para leitura instantânea:
@@ -9,6 +39,25 @@ export function semanticPerformanceColor(pct: number): string {
   if (pct >= 80) return '#22C55E';
   if (pct >= 60) return '#F59E0B';
   return '#EF4444';
+}
+
+export function masteryLevelColor(level: number): string {
+  switch (level) {
+    case 1:
+      return '#94A3B8';
+    case 2:
+      return '#EF4444';
+    case 3:
+      return '#F59E0B';
+    case 4:
+      return '#06B6D4';
+    case 5:
+      return '#6366F1';
+    case 6:
+      return '#22C55E';
+    default:
+      return '#3B49DF';
+  }
 }
 
 export function semanticPerformanceTextClass(pct: number | null): string {
@@ -22,6 +71,50 @@ export function semanticPerformanceLabel(pct: number): string {
   if (pct >= 80) return 'Consolidado';
   if (pct >= 60) return 'Em evolução';
   return 'Ponto de atenção';
+}
+
+/**
+ * Barra de progresso acelerada estritamente por GPU via transform: scaleX(...)
+ * com transform-origin: left (zero animação de width / zero reflow).
+ */
+export function GpuProgressBar({
+  value,
+  max = 100,
+  color,
+  barClassName = 'bg-[#241EA8] dark:bg-[#3B49DF]',
+  trackClassName = 'bg-slate-100 dark:bg-[#1B2436]',
+  heightClass = 'h-2',
+  label,
+}: {
+  value: number;
+  max?: number;
+  color?: string;
+  barClassName?: string;
+  trackClassName?: string;
+  heightClass?: string;
+  label?: string;
+}) {
+  const scaleX = computeProgressScaleX(value, max);
+  const clampedValue = Math.max(0, Math.min(max, value));
+
+  return (
+    <div
+      role="progressbar"
+      aria-label={label}
+      aria-valuemin={0}
+      aria-valuemax={max}
+      aria-valuenow={clampedValue}
+      className={`${heightClass} w-full rounded-full ${trackClassName} overflow-hidden`}
+    >
+      <div
+        className={`h-full w-full rounded-full progress-bar-gpu ${color ? '' : barClassName}`}
+        style={{
+          transform: `scaleX(${scaleX})`,
+          ...(color ? { backgroundColor: color } : {}),
+        }}
+      />
+    </div>
+  );
 }
 
 interface TooltipPayloadItem {
@@ -54,7 +147,7 @@ export function PortalChartTooltip({
   const deltaNum = typeof deltaRaw === 'number' ? deltaRaw : null;
 
   return (
-    <div className="rounded-xl border border-slate-200/80 dark:border-white/[0.12] bg-white dark:bg-[#111827] shadow-lg px-3.5 py-2.5 text-xs min-w-[160px]">
+    <div className="chart-tooltip-gpu rounded-xl border border-slate-200/80 dark:border-white/[0.12] bg-white dark:bg-[#111827] shadow-lg px-3.5 py-2.5 text-xs min-w-[160px]">
       {label !== undefined && (
         <div className="font-semibold text-[#0F172A] dark:text-[#F8FAFC] mb-1.5 border-b border-slate-100 dark:border-white/[0.06] pb-1">
           {String(label)}
@@ -123,7 +216,7 @@ export function EmptyChartState({
         <button
           type="button"
           onClick={onAction}
-          className="mt-4 min-h-[44px] px-4 py-2 rounded-xl bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] text-white text-xs font-semibold inline-flex items-center gap-1.5 color-transition cursor-pointer"
+          className="mt-4 min-h-[44px] px-4 py-2 rounded-xl bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] text-white text-xs font-semibold inline-flex items-center gap-1.5 ui-interactive cursor-pointer"
         >
           <Plus className="w-4 h-4" />
           {actionLabel}

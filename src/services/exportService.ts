@@ -57,7 +57,7 @@ if (typeof window !== 'undefined' && typeof Image !== 'undefined') {
 }
 
 /**
- * Gera PDF institucional da Plataforma Excelência (com capa 2026, faixas editoriais e blocos configuráveis).
+ * Gera PDF institucional da Plataforma Excelência (com capa 2027, faixas editoriais e blocos configuráveis).
  */
 export function exportStudentInstitutionalPdf(
   student: Student,
@@ -112,7 +112,7 @@ export function exportStudentInstitutionalPdf(
     settings: state.settings,
   });
 
-  // 1. CAPA OFICIAL PLATAFORMA EXCELÊNCIA 2026
+  // 1. CAPA OFICIAL PLATAFORMA EXCELÊNCIA 2027
   if (blocks.cover) {
     // 4 faixas verticais à esquerda (Verde, Magenta, Âmbar, Ciano)
     const stripeColors: [number, number, number][] = [
@@ -148,7 +148,7 @@ export function exportStudentInstitutionalPdf(
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(22);
     doc.setTextColor(6, 182, 212);
-    doc.text('2026', 34, 72);
+    doc.text('2027', 34, 72);
 
     doc.setDrawColor(17, 19, 34);
     doc.setLineWidth(1.2);
@@ -361,7 +361,7 @@ export function exportStudentInstitutionalPdf(
     });
   }
 
-  doc.save(`Relatorio_Excelencia_2026_${student.studentCode}.pdf`);
+  doc.save(`Relatorio_Excelencia_2027_${student.studentCode}.pdf`);
 }
 
 /**
@@ -438,7 +438,7 @@ export function exportPortalExcel(state: PortalState, studentId?: string): void 
   }));
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(attendanceRows), 'Frequencia');
 
-  XLSX.writeFile(wb, `Plataforma_Excelencia_2026_${studentId ? 'Individual' : 'Turma'}.xlsx`);
+  XLSX.writeFile(wb, `Plataforma_Excelencia_2027_${studentId ? 'Individual' : 'Turma'}.xlsx`);
 }
 
 /**
@@ -462,7 +462,7 @@ export function exportRowsCsv(filename: string, headers: string[], rows: (string
  */
 export function exportBackupJson(state: PortalState): void {
   const payload = {
-    schemaVersion: '2026.1',
+    schemaVersion: '2027.1',
     exportedAt: new Date().toISOString(),
     institution: 'Plataforma Excelência — Prof. Felipe Henry',
     data: state,
