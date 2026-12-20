@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ArrowRight, Eye, EyeOff, X } from 'lucide-react';
 import { DEMO_ADMIN_CREDENTIALS } from '../../data/demoSeed';
 import { usePortal } from '../../services/dataStore';
-import { getModalExitDurationMs, useAnimatedPresence } from '../../utils/motionConfig';
+import { useAnimatedPresence } from '../../utils/motionConfig';
 import { BrandLogo } from '../common/BrandMark';
 import { PwaInstallButton } from '../common/PwaInstall';
 import { ThemeToggleButton } from '../common/ThemeToggle';
@@ -44,9 +44,7 @@ export function LoginView({
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [testAccountsOpen, setTestAccountsOpen] = useState(false);
-  const isTestModalOpen = testAccountsOpen && isDemoMode;
-  const testModal = useAnimatedPresence(isTestModalOpen, getModalExitDurationMs);
-  const testModalState = isTestModalOpen ? (testModal.isEntering ? 'open' : 'entering') : 'closing';
+  const testModal = useAnimatedPresence(testAccountsOpen && isDemoMode, 200);
 
   useEffect(() => {
     if (!testAccountsOpen) return;
@@ -261,25 +259,20 @@ export function LoginView({
       {/* Modal leve de Contas de Teste (somente ao clicar no link discreto do rodapé) */}
       {testModal.shouldRender && (
         <div
-          className={`fixed inset-0 z-[60] flex items-center justify-center p-4 ${
-            isTestModalOpen ? 'pointer-events-auto' : 'pointer-events-none'
+          className={`fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-950/75 backdrop-fade ${
+            testModal.isEntering ? 'opacity-100' : 'opacity-0 pointer-events-none'
           }`}
           role="dialog"
           aria-modal="true"
           aria-label="Contas de teste"
+          onClick={() => setTestAccountsOpen(false)}
         >
           <div
-            data-state={testModalState}
-            className={`fixed inset-0 bg-slate-950/75 backdrop-fade ${
-              isTestModalOpen ? 'pointer-events-auto' : 'pointer-events-none'
-            }`}
-            onClick={() => setTestAccountsOpen(false)}
-            aria-hidden="true"
-          />
-          <div
-            data-state={testModalState}
-            className={`relative z-10 w-full max-w-md max-h-[90dvh] overflow-y-auto overflow-x-hidden overscroll-contain modal-scroll rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-white/[0.08] p-6 shadow-2xl space-y-4 modal-sheet-panel ${
-              isTestModalOpen ? 'pointer-events-auto' : 'pointer-events-none'
+            onClick={(e) => e.stopPropagation()}
+            className={`w-full max-w-md max-h-[90dvh] overflow-y-auto overflow-x-hidden overscroll-contain modal-scroll rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-white/[0.08] p-6 shadow-2xl space-y-4 modal-panel ${
+              testModal.isEntering
+                ? 'opacity-100 scale-100 translate-y-0'
+                : 'opacity-0 scale-[0.97] translate-y-2'
             }`}
           >
             <div className="flex items-start justify-between gap-3">

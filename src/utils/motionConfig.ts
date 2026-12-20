@@ -4,24 +4,6 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from 're
  * Curva premium estilo Linear/Stripe — saída rápida e desaceleração orgânica.
  */
 export const PREMIUM_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
-export const SHEET_EXIT_EASE = 'cubic-bezier(0.32, 0.72, 0, 1)';
-
-/**
- * Durações exatas de fechamento de modais/painéis alinhadas ao CSS (evita atraso ou rastro).
- */
-export const MODAL_EXIT_MOBILE_MS = 160;
-export const MODAL_EXIT_DESKTOP_MS = 120;
-export const MODAL_OPEN_MS = 160;
-
-export function getModalExitDurationMs(viewportWidth?: number): number {
-  const width =
-    typeof viewportWidth === 'number'
-      ? viewportWidth
-      : typeof window !== 'undefined'
-        ? window.innerWidth
-        : 1024;
-  return width < 640 ? MODAL_EXIT_MOBILE_MS : MODAL_EXIT_DESKTOP_MS;
-}
 
 /**
  * Duração curta (500–650ms) e easing suave para entrada única de gráficos.
@@ -98,10 +80,7 @@ export function usePrefersReducedMotion(): boolean {
  * Controla montagem/desmontagem suave de modais, drawers, dropdowns e toasts,
  * permitindo animar entrada e saída em GPU (transform + opacity) antes de remover do DOM.
  */
-export function useAnimatedPresence(
-  open: boolean,
-  exitDurationMs: number | (() => number) = MODAL_EXIT_DESKTOP_MS
-): {
+export function useAnimatedPresence(open: boolean, exitDurationMs = 190): {
   shouldRender: boolean;
   isEntering: boolean;
 } {
@@ -134,10 +113,9 @@ export function useAnimatedPresence(
       return;
     }
 
-    const duration = typeof exitDurationMs === 'function' ? exitDurationMs() : exitDurationMs;
     const timer = window.setTimeout(() => {
       setShouldRender(false);
-    }, duration);
+    }, exitDurationMs);
     return () => window.clearTimeout(timer);
   }, [open, exitDurationMs, shouldRender]);
 

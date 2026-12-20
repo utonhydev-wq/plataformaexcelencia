@@ -274,47 +274,92 @@ async function verifyAdminBearerToken(
 }
 
 function buildEmailLayout(params: {
+  preheader: string;
+  eyebrow: string;
+  heading: string;
   bodyHtml: string;
-  ctaLabel?: string;
+  ctaLabel: string;
   ctaUrl: string;
-  footerNote?: string;
 }): string {
-  const safeCtaLabel = escapeHtml(params.ctaLabel || 'Acessar Portal');
+  const safePreheader = escapeHtml(params.preheader);
+  const safeEyebrow = escapeHtml(params.eyebrow);
+  const safeHeading = escapeHtml(params.heading);
+  const safeCtaLabel = escapeHtml(params.ctaLabel);
   const safeCtaUrl = escapeHtml(params.ctaUrl);
-  const safeFooterNote = params.footerNote ? escapeHtml(params.footerNote) : '';
 
   return `<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${safeHeading}</title>
 </head>
-<body style="margin:0;padding:0;background-color:#FFFFFF;color:#1F2937;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.6;">
-  <div style="max-width:560px;margin:0 auto;padding:24px 20px;">
-    ${params.bodyHtml}
-
-    <p style="margin:24px 0 12px 0;">
-      <a href="${safeCtaUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:11px 22px;background-color:#241EA8;color:#FFFFFF;font-size:14px;font-weight:600;text-decoration:none;border-radius:6px;">
-        ${safeCtaLabel}
-      </a>
-    </p>
-
-    <p style="margin:0 0 24px 0;font-size:13px;line-height:1.5;color:#4B5563;word-break:break-all;">
-      Se preferir, acesse diretamente por: <a href="${safeCtaUrl}" style="color:#241EA8;text-decoration:underline;">${safeCtaUrl}</a>
-    </p>
-
-    <p style="margin:0;color:#1F2937;">
-      Atenciosamente,<br />
-      Prof. Felipe Henry &mdash; Plataforma Excel&#234;ncia
-    </p>
-    ${
-      safeFooterNote
-        ? `<p style="margin:24px 0 0 0;padding-top:14px;border-top:1px solid #E5E7EB;font-size:12px;line-height:1.5;color:#6B7280;">
-      ${safeFooterNote}
-    </p>`
-        : ''
-    }
+<body style="margin:0;padding:0;background-color:#F8FAFC;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0F172A;-webkit-font-smoothing:antialiased;">
+  <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">
+    ${safePreheader}
   </div>
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#F8FAFC;padding:28px 14px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:580px;background-color:#FFFFFF;border:1px solid #E2E8F0;border-radius:16px;overflow:hidden;box-shadow:0 2px 10px rgba(15,23,42,0.04);">
+          <!-- Cabeçalho institucional azul-marinho -->
+          <tr>
+            <td style="background-color:#090E1A;padding:26px 28px;text-align:center;border-bottom:1px solid #1E293B;">
+              <div style="font-size:19px;font-weight:800;letter-spacing:0.6px;color:#FFFFFF;line-height:1.15;">
+                PLATAFORMA
+              </div>
+              <div style="font-size:18px;font-weight:400;letter-spacing:2.4px;color:#818CF8;line-height:1.2;margin-top:2px;">
+                EXCEL&#202;NCIA
+              </div>
+            </td>
+          </tr>
+
+          <!-- Corpo do comunicado -->
+          <tr>
+            <td style="padding:30px 28px 26px 28px;">
+              <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:1.1px;color:#3B49DF;margin-bottom:8px;">
+                ${safeEyebrow}
+              </div>
+              <h1 style="margin:0 0 16px 0;font-size:21px;font-weight:700;line-height:1.3;color:#0F172A;">
+                ${safeHeading}
+              </h1>
+              <div style="font-size:14px;line-height:1.65;color:#334155;">
+                ${params.bodyHtml}
+              </div>
+
+              <!-- Botão CTA -->
+              <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:26px 0 6px 0;">
+                <tr>
+                  <td align="center" style="border-radius:10px;background-color:#3B49DF;">
+                    <a href="${safeCtaUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:13px 26px;font-size:14px;font-weight:600;color:#FFFFFF;text-decoration:none;border-radius:10px;">
+                      ${safeCtaLabel}
+                    </a>
+                  </td>
+                </tr>
+              </table>
+
+              <p style="margin:18px 0 0 0;font-size:12px;line-height:1.5;color:#64748B;word-break:break-all;">
+                Se preferir, copie e cole este link no navegador:<br />
+                <a href="${safeCtaUrl}" style="color:#3B49DF;text-decoration:underline;">${safeCtaUrl}</a>
+              </p>
+            </td>
+          </tr>
+
+          <!-- Rodapé -->
+          <tr>
+            <td style="background-color:#F8FAFC;border-top:1px solid #E2E8F0;padding:18px 28px;text-align:center;">
+              <p style="margin:0;font-size:12px;font-weight:600;color:#334155;">
+                Portal de Desempenho Acad&#234;mico 2027 &mdash; Plataforma Excel&#234;ncia
+              </p>
+              <p style="margin:4px 0 0 0;font-size:11px;color:#64748B;">
+                Administra&#231;&#227;o Pedag&#243;gica &middot; Prof. Felipe Henry &middot; Ciclo Letivo 2027
+              </p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
 </body>
 </html>`;
 }
@@ -324,13 +369,10 @@ export function renderEmailTemplate(
   portalUrl: string
 ): RenderedEmail {
   const safeUrl = sanitizePortalUrl(portalUrl);
-  const rawStudentName = payload.studentName
-    ? stripHeaderControlChars(payload.studentName.replace(' (Demo)', ''), 120)
-    : '';
-  const studentFirstName = rawStudentName ? rawStudentName.split(/\s+/)[0] : '';
-  const greetingText = studentFirstName ? `Olá, ${studentFirstName},` : 'Olá,';
-  const greetingHtml = studentFirstName ? `Ol&#225;, ${escapeHtml(studentFirstName)},` : 'Ol&#225;,';
-  const signatureText = 'Atenciosamente,\nProf. Felipe Henry — Plataforma Excelência';
+  const studentFirstName = payload.studentName
+    ? stripHeaderControlChars(payload.studentName.replace(' (Demo)', ''), 120).split(/\s+/)[0]
+    : 'Estudante';
+  const greetingName = escapeHtml(studentFirstName || 'Estudante');
 
   switch (payload.type) {
     case 'welcome': {
@@ -341,63 +383,68 @@ export function renderEmailTemplate(
       const initialPassword = payload.initialPassword
         ? stripHeaderControlChars(payload.initialPassword, 128)
         : '';
-      const deliverabilityTip =
-        "Dica: responda este e-mail com um 'Ok' ou salve este contato para garantir que os próximos relatórios cheguem sempre na sua Caixa de Entrada.";
 
-      const subject = 'Acesso liberado — Plataforma Excelência';
-
-      const detailItemsHtml = [
-        `<li style="margin:0 0 6px 0;"><strong>E-mail de acesso:</strong> ${escapeHtml(loginEmail)}</li>`,
+      const subject = 'Seus dados de acesso — Portal Plataforma Excelência';
+      const rowsHtml = [
+        `<tr>
+          <td style="padding:8px 0;font-size:12px;color:#64748B;width:140px;">E-mail de acesso</td>
+          <td style="padding:8px 0;font-size:13px;font-weight:600;color:#0F172A;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;">${escapeHtml(loginEmail)}</td>
+        </tr>`,
         studentCode
-          ? `<li style="margin:0 0 6px 0;"><strong>C&#243;digo individual:</strong> ${escapeHtml(studentCode)}</li>`
+          ? `<tr>
+              <td style="padding:8px 0;font-size:12px;color:#64748B;border-top:1px solid #E2E8F0;">C&#243;digo individual</td>
+              <td style="padding:8px 0;font-size:13px;font-weight:600;color:#0F172A;border-top:1px solid #E2E8F0;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;">${escapeHtml(studentCode)}</td>
+            </tr>`
           : '',
         initialPassword
-          ? `<li style="margin:0;"><strong>Senha inicial:</strong> ${escapeHtml(initialPassword)}</li>`
-          : `<li style="margin:0;"><strong>Senha de acesso:</strong> utilize a senha definida anteriormente (ou me avise se precisar redefinir).</li>`,
-      ]
-        .filter(Boolean)
-        .join('');
+          ? `<tr>
+              <td style="padding:8px 0;font-size:12px;color:#64748B;border-top:1px solid #E2E8F0;">Senha inicial</td>
+              <td style="padding:8px 0;font-size:13px;font-weight:700;color:#3B49DF;border-top:1px solid #E2E8F0;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;">${escapeHtml(initialPassword)}</td>
+            </tr>`
+          : `<tr>
+              <td style="padding:8px 0;font-size:12px;color:#64748B;border-top:1px solid #E2E8F0;">Senha de acesso</td>
+              <td style="padding:8px 0;font-size:13px;color:#334155;border-top:1px solid #E2E8F0;">Utilize a senha cadastrada anteriormente (ou solicite redefini&#231;&#227;o ao professor).</td>
+            </tr>`,
+      ].join('');
 
       const bodyHtml = `
-    <p style="margin:0 0 14px 0;">${greetingHtml}</p>
-    <p style="margin:0 0 14px 0;">
-      Seu acesso ao portal da Plataforma Excel&#234;ncia j&#225; est&#225; liberado. Por l&#225;, voc&#234; poder&#225; acompanhar seus relat&#243;rios mensais, reda&#231;&#245;es corrigidas (C1&#8211;C5), frequ&#234;ncia e metas do ciclo letivo 2027.
-    </p>
-    <p style="margin:0 0 8px 0;">Estes s&#227;o os seus dados para entrar:</p>
-    <ul style="margin:0 0 16px 0;padding-left:20px;color:#111827;">
-      ${detailItemsHtml}
-    </ul>
-    <p style="margin:0;">
-      Use o bot&#227;o abaixo para acessar o portal sempre que quiser.
-    </p>`;
+        <p style="margin:0 0 14px 0;">Ol&#225;, <strong>${greetingName}</strong>!</p>
+        <p style="margin:0 0 18px 0;">
+          Seu acesso ao <strong>Portal de Desempenho Acad&#234;mico da Plataforma Excel&#234;ncia</strong> j&#225; est&#225; liberado. Por l&#225;, voc&#234; acompanha seus relat&#243;rios mensais, reda&#231;&#245;es corrigidas (C1&#8211;C5), frequ&#234;ncia e metas de estudo.
+        </p>
+        <div style="background-color:#F8FAFC;border:1px solid #E2E8F0;border-radius:12px;padding:14px 18px;margin:16px 0;">
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+            ${rowsHtml}
+          </table>
+        </div>
+        <p style="margin:14px 0 0 0;font-size:13px;color:#475569;">
+          Guarde suas credenciais em local seguro e clique no bot&#227;o abaixo para entrar no portal.
+        </p>`;
 
       const textLines = [
-        greetingText,
+        `Olá, ${studentFirstName}!`,
         '',
-        'Seu acesso ao portal da Plataforma Excelência já está liberado. Por lá, você poderá acompanhar seus relatórios mensais, redações corrigidas (C1-C5), frequência e metas do ciclo letivo 2027.',
-        '',
-        'Estes são os seus dados para entrar:',
-        `- E-mail de acesso: ${loginEmail}`,
-        ...(studentCode ? [`- Código individual: ${studentCode}`] : []),
+        'Seu acesso ao Portal Plataforma Excelência está liberado.',
+        `E-mail de acesso: ${loginEmail}`,
+        ...(studentCode ? [`Código individual: ${studentCode}`] : []),
         ...(initialPassword
-          ? [`- Senha inicial: ${initialPassword}`]
-          : ['- Senha de acesso: utilize a senha definida anteriormente (ou me avise se precisar redefinir).']),
+          ? [`Senha inicial: ${initialPassword}`]
+          : ['Senha: utilize a senha cadastrada anteriormente.']),
         '',
         `Acessar Portal: ${safeUrl}`,
-        `Se preferir, acesse diretamente por: ${safeUrl}`,
         '',
-        signatureText,
-        '',
-        deliverabilityTip,
+        'Plataforma Excelência · Prof. Felipe Henry',
       ];
 
       return {
         subject,
         html: buildEmailLayout({
+          preheader: 'Seu acesso ao Portal Plataforma Excelência está pronto.',
+          eyebrow: 'Boas-vindas ao Portal',
+          heading: 'Seus dados de acesso estão prontos',
           bodyHtml,
           ctaLabel: 'Acessar Portal',
           ctaUrl: safeUrl,
-          footerNote: deliverabilityTip,
         }),
         text: textLines.join('\n'),
       };
@@ -407,33 +454,44 @@ export function renderEmailTemplate(
       const periodLabel = payload.periodLabel
         ? stripHeaderControlChars(payload.periodLabel, 140)
         : '';
-      const subject = 'Novo relatório disponível — Plataforma Excelência';
+      const subject = periodLabel
+        ? `Novo relatório disponível (${periodLabel}) — Plataforma Excelência`
+        : 'Novo relatório de desempenho publicado — Plataforma Excelência';
 
       const bodyHtml = `
-    <p style="margin:0 0 14px 0;">${greetingHtml}</p>
-    <p style="margin:0 0 14px 0;">
-      Acabei de publicar uma nova atualiza&#231;&#227;o do seu relat&#243;rio de desempenho${periodLabel ? ` referente a <strong>${escapeHtml(periodLabel)}</strong>` : ''} na Plataforma Excel&#234;ncia.
-    </p>
-    <p style="margin:0;">
-      No portal, voc&#234; encontra suas m&#233;dias, evolu&#231;&#227;o por disciplina, frequ&#234;ncia e as pr&#243;ximas recomenda&#231;&#245;es de estudo.
-    </p>`;
+        <p style="margin:0 0 14px 0;">Ol&#225;, <strong>${greetingName}</strong>!</p>
+        <p style="margin:0 0 14px 0;">
+          O <strong>Prof. Felipe Henry</strong> acabou de publicar uma nova atualiza&#231;&#227;o do seu <strong>Relat&#243;rio Mensal de Desempenho</strong> no Portal Plataforma Excel&#234;ncia.
+        </p>
+        ${
+          periodLabel
+            ? `<div style="background-color:#F8FAFC;border:1px solid #E2E8F0;border-left:4px solid #3B49DF;border-radius:10px;padding:12px 16px;margin:16px 0;">
+                <div style="font-size:11px;font-weight:700;text-transform:uppercase;color:#64748B;">Per&#237;odo publicado</div>
+                <div style="font-size:14px;font-weight:700;color:#0F172A;margin-top:2px;">${escapeHtml(periodLabel)}</div>
+              </div>`
+            : ''
+        }
+        <p style="margin:0;">
+          Acesse o portal para conferir suas m&#233;dias, evolu&#231;&#227;o por disciplina, frequ&#234;ncia e recomenda&#231;&#245;es pedag&#243;gicas do ciclo.
+        </p>`;
 
       const textLines = [
-        greetingText,
+        `Olá, ${studentFirstName}!`,
         '',
-        `Acabei de publicar uma nova atualização do seu relatório de desempenho${periodLabel ? ` referente a ${periodLabel}` : ''} na Plataforma Excelência.`,
-        '',
-        'No portal, você encontra suas médias, evolução por disciplina, frequência e as próximas recomendações de estudo.',
+        'Um novo relatório mensal de desempenho foi publicado pelo Prof. Felipe Henry e já está disponível no portal.',
+        ...(periodLabel ? [`Período: ${periodLabel}`] : []),
         '',
         `Acessar Portal: ${safeUrl}`,
-        `Se preferir, acesse diretamente por: ${safeUrl}`,
         '',
-        signatureText,
+        'Plataforma Excelência · Prof. Felipe Henry',
       ];
 
       return {
         subject,
         html: buildEmailLayout({
+          preheader: 'Seu novo relatório de desempenho já está disponível no portal.',
+          eyebrow: 'Relatório de Desempenho',
+          heading: 'Novo relatório publicado no portal',
           bodyHtml,
           ctaLabel: 'Acessar Portal',
           ctaUrl: safeUrl,
@@ -461,56 +519,67 @@ export function renderEmailTemplate(
           (v) => typeof v === 'number' && Number.isFinite(v)
         );
 
-      const subject = 'Sua redação foi corrigida — Plataforma Excelência';
+      const subject = hasScore
+        ? `Redação corrigida (${payload.essayScore}/${maxScore}) — Plataforma Excelência`
+        : 'Sua redação foi corrigida — Plataforma Excelência';
 
-      const detailItemsHtml = [
-        theme ? `<li style="margin:0 0 6px 0;"><strong>Tema:</strong> ${escapeHtml(theme)}</li>` : '',
-        hasScore
-          ? `<li style="margin:0 0 6px 0;"><strong>Nota total:</strong> ${payload.essayScore}/${maxScore}</li>`
-          : '',
-        hasComps && comps
-          ? `<li style="margin:0;"><strong>Compet&#234;ncias:</strong> C1: ${comps.c1 ?? '—'} &middot; C2: ${comps.c2 ?? '—'} &middot; C3: ${comps.c3 ?? '—'} &middot; C4: ${comps.c4 ?? '—'} &middot; C5: ${comps.c5 ?? '—'}</li>`
-          : '',
-      ]
-        .filter(Boolean)
-        .join('');
+      const summaryCard =
+        theme || hasScore
+          ? `<div style="background-color:#F8FAFC;border:1px solid #E2E8F0;border-radius:12px;padding:16px 18px;margin:16px 0;">
+              ${
+                theme
+                  ? `<div style="font-size:11px;font-weight:700;text-transform:uppercase;color:#64748B;">Tema da reda&#231;&#227;o</div>
+                     <div style="font-size:14px;font-weight:700;color:#0F172A;margin-top:3px;line-height:1.4;">${escapeHtml(theme)}</div>`
+                  : ''
+              }
+              ${
+                hasScore
+                  ? `<div style="margin-top:${theme ? '12px' : '0'};padding-top:${theme ? '12px' : '0'};border-top:${theme ? '1px solid #E2E8F0' : 'none'};">
+                      <span style="font-size:12px;color:#64748B;">Nota total ENEM: </span>
+                      <span style="font-size:18px;font-weight:800;color:#3B49DF;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;">${payload.essayScore}/${maxScore}</span>
+                    </div>`
+                  : ''
+              }
+              ${
+                hasComps && comps
+                  ? `<div style="margin-top:8px;font-size:12px;color:#475569;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;">
+                      C1: ${comps.c1 ?? '—'} &middot; C2: ${comps.c2 ?? '—'} &middot; C3: ${comps.c3 ?? '—'} &middot; C4: ${comps.c4 ?? '—'} &middot; C5: ${comps.c5 ?? '—'}
+                    </div>`
+                  : ''
+              }
+            </div>`
+          : '';
 
       const bodyHtml = `
-    <p style="margin:0 0 14px 0;">${greetingHtml}</p>
-    <p style="margin:0 0 14px 0;">
-      Sua reda&#231;&#227;o j&#225; foi corrigida e publicada na Plataforma Excel&#234;ncia com o diagn&#243;stico completo das compet&#234;ncias C1&#8211;C5.
-    </p>
-    ${detailItemsHtml ? `<ul style="margin:0 0 16px 0;padding-left:20px;color:#111827;">${detailItemsHtml}</ul>` : ''}
-    <p style="margin:0;">
-      Entre no portal para ler os coment&#225;rios por compet&#234;ncia, os pontos de aten&#231;&#227;o e as orienta&#231;&#245;es para o pr&#243;ximo texto.
-    </p>`;
+        <p style="margin:0 0 14px 0;">Ol&#225;, <strong>${greetingName}</strong>!</p>
+        <p style="margin:0 0 14px 0;">
+          A corre&#231;&#227;o da sua reda&#231;&#227;o j&#225; foi publicada pelo <strong>Prof. Felipe Henry</strong> com o diagn&#243;stico completo das compet&#234;ncias C1&#8211;C5.
+        </p>
+        ${summaryCard}
+        <p style="margin:0;">
+          Entre no portal para visualizar os coment&#225;rios por compet&#234;ncia, desvios mapeados e orienta&#231;&#245;es para a pr&#243;xima produ&#231;&#227;o.
+        </p>`;
 
       const textLines = [
-        greetingText,
+        `Olá, ${studentFirstName}!`,
         '',
-        'Sua redação já foi corrigida e publicada na Plataforma Excelência com o diagnóstico completo das competências C1-C5.',
-        ...(theme || hasScore || hasComps ? [''] : []),
-        ...(theme ? [`- Tema: ${theme}`] : []),
-        ...(hasScore ? [`- Nota total: ${payload.essayScore}/${maxScore}`] : []),
-        ...(hasComps && comps
-          ? [
-              `- Competências: C1: ${comps.c1 ?? '—'} · C2: ${comps.c2 ?? '—'} · C3: ${comps.c3 ?? '—'} · C4: ${comps.c4 ?? '—'} · C5: ${comps.c5 ?? '—'}`,
-            ]
-          : []),
+        'Sua redação foi corrigida e publicada pelo Prof. Felipe Henry.',
+        ...(theme ? [`Tema: ${theme}`] : []),
+        ...(hasScore ? [`Nota: ${payload.essayScore}/${maxScore}`] : []),
         '',
-        'Entre no portal para ler os comentários por competência, os pontos de atenção e as orientações para o próximo texto.',
+        `Ver detalhes C1-C5 no Portal: ${safeUrl}`,
         '',
-        `Acessar Portal: ${safeUrl}`,
-        `Se preferir, acesse diretamente por: ${safeUrl}`,
-        '',
-        signatureText,
+        'Plataforma Excelência · Prof. Felipe Henry',
       ];
 
       return {
         subject,
         html: buildEmailLayout({
+          preheader: 'Sua redação foi corrigida — confira suas notas C1–C5 no portal.',
+          eyebrow: 'Correção de Redação ENEM',
+          heading: 'Sua redação foi corrigida',
           bodyHtml,
-          ctaLabel: 'Acessar Portal',
+          ctaLabel: 'Ver Detalhes C1–C5 no Portal',
           ctaUrl: safeUrl,
         }),
         text: textLines.join('\n'),
@@ -526,44 +595,54 @@ export function renderEmailTemplate(
       const noticeType = payload.noticeType
         ? stripHeaderControlChars(payload.noticeType, 60)
         : 'Comunicado';
-      const subject = 'Comunicado — Plataforma Excelência';
+      const noticePriority = payload.noticePriority
+        ? stripHeaderControlChars(payload.noticePriority, 30)
+        : '';
+
+      const subject =
+        noticePriority.toLowerCase() === 'urgente'
+          ? `[Urgente] ${noticeTitle} — Plataforma Excelência`
+          : `Aviso: ${noticeTitle} — Plataforma Excelência`;
+
       const escapedMessageHtml = escapeHtml(noticeMessage).replace(/\r?\n/g, '<br />');
+      const badgeLabel = noticePriority ? `${noticeType} · Prioridade ${noticePriority}` : noticeType;
 
       const bodyHtml = `
-    <p style="margin:0 0 14px 0;">${greetingHtml}</p>
-    <p style="margin:0 0 14px 0;">
-      Publiquei um novo ${escapeHtml(noticeType.toLowerCase())} no portal da Plataforma Excel&#234;ncia:
-    </p>
-    <p style="margin:0 0 8px 0;font-weight:600;color:#111827;">
-      ${escapeHtml(noticeTitle)}
-    </p>
-    <p style="margin:0 0 16px 0;color:#1F2937;">
-      ${escapedMessageHtml}
-    </p>
-    <p style="margin:0;">
-      Quando puder, acesse o portal para confirmar a leitura e consultar os demais avisos.
-    </p>`;
+        <p style="margin:0 0 14px 0;">Ol&#225;!</p>
+        <p style="margin:0 0 16px 0;">
+          O <strong>Prof. Felipe Henry</strong> publicou um novo aviso no Portal Plataforma Excel&#234;ncia:
+        </p>
+        <div style="background-color:#F8FAFC;border:1px solid #E2E8F0;border-left:4px solid #3B49DF;border-radius:12px;padding:16px 18px;margin:16px 0;">
+          <div style="font-size:11px;font-weight:700;text-transform:uppercase;color:#3B49DF;margin-bottom:6px;">
+            ${escapeHtml(badgeLabel)}
+          </div>
+          <div style="font-size:15px;font-weight:700;color:#0F172A;margin-bottom:8px;">
+            ${escapeHtml(noticeTitle)}
+          </div>
+          <div style="font-size:14px;line-height:1.6;color:#334155;">
+            ${escapedMessageHtml}
+          </div>
+        </div>
+        <p style="margin:0;font-size:13px;color:#475569;">
+          Acesse o portal para confirmar a leitura e consultar os demais avisos.
+        </p>`;
 
       const textLines = [
-        greetingText,
+        'Novo aviso do Prof. Felipe Henry — Plataforma Excelência',
         '',
-        `Publiquei um novo ${noticeType.toLowerCase()} no portal da Plataforma Excelência:`,
-        '',
-        noticeTitle,
+        `[${badgeLabel}] ${noticeTitle}`,
         '',
         noticeMessage,
         '',
-        'Quando puder, acesse o portal para confirmar a leitura e consultar os demais avisos.',
-        '',
         `Acessar Portal: ${safeUrl}`,
-        `Se preferir, acesse diretamente por: ${safeUrl}`,
-        '',
-        signatureText,
       ];
 
       return {
         subject,
         html: buildEmailLayout({
+          preheader: `${noticeTitle} — Novo comunicado da Plataforma Excelência.`,
+          eyebrow: 'Aviso do Professor',
+          heading: noticeTitle,
           bodyHtml,
           ctaLabel: 'Acessar Portal',
           ctaUrl: safeUrl,
@@ -572,31 +651,6 @@ export function renderEmailTemplate(
       };
     }
   }
-}
-
-export function buildMailOptions(params: {
-  smtpEmail: string;
-  recipients: string[];
-  rendered: RenderedEmail;
-}): {
-  from: string;
-  replyTo: string;
-  to: string;
-  bcc?: string[];
-  subject: string;
-  text: string;
-  html: string;
-} {
-  const isMultiRecipient = params.recipients.length > 1;
-  return {
-    from: `Plataforma Excelência <${params.smtpEmail}>`,
-    replyTo: params.smtpEmail,
-    to: isMultiRecipient ? params.smtpEmail : params.recipients[0],
-    ...(isMultiRecipient ? { bcc: params.recipients } : {}),
-    subject: params.rendered.subject,
-    text: params.rendered.text,
-    html: params.rendered.html,
-  };
 }
 
 function parseJsonBody(body: unknown): Record<string, unknown> | null {
@@ -706,13 +760,15 @@ export default async function handler(
       },
     });
 
-    await transporter.sendMail(
-      buildMailOptions({
-        smtpEmail,
-        recipients,
-        rendered,
-      })
-    );
+    const isMultiRecipient = recipients.length > 1;
+    await transporter.sendMail({
+      from: `Plataforma Excelência <${smtpEmail}>`,
+      to: isMultiRecipient ? smtpEmail : recipients[0],
+      bcc: isMultiRecipient ? recipients : undefined,
+      subject: rendered.subject,
+      text: rendered.text,
+      html: rendered.html,
+    });
 
     res.status(200).json({
       ok: true,
