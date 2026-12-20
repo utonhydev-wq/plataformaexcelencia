@@ -57,6 +57,7 @@ export function AdminOverviewModule({
   const [status, setStatus] = useState<StudentStatus>('active');
   const [reportPublished, setReportPublished] = useState(true);
   const [formError, setFormError] = useState<string | null>(null);
+  const [savingStudent, setSavingStudent] = useState(false);
 
   // Slide-over: Lançar Falta / Presença Rápida
   const [absenceStudent, setAbsenceStudent] = useState<Student | null>(null);
@@ -95,51 +96,84 @@ export function AdminOverviewModule({
   const handleSaveStudent = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
-    if (!fullName.trim() || !loginEmail.trim()) {
-      setFormError('Nome completo e e-mail de acesso são obrigatórios.');
+    const cleanName = fullName.trim();
+    const cleanEmail = loginEmail.trim().toLowerCase();
+    const cleanPassword = demoPassword.trim();
+
+    if (!cleanName || !cleanEmail) {
+      const msg = 'Nome completo e e-mail de acesso são obrigatórios.';
+      setFormError(msg);
+      notify(msg, 'error');
+      return;
+    }
+    if (!editingStudent && cleanPassword.length < 6) {
+      const msg = 'A senha do novo aluno deve conter no mínimo 6 caracteres.';
+      setFormError(msg);
+      notify(msg, 'error');
+      return;
+    }
+    if (editingStudent && cleanPassword.length > 0 && cleanPassword.length < 6) {
+      const msg = 'A nova senha do aluno deve conter no mínimo 6 caracteres.';
+      setFormError(msg);
+      notify(msg, 'error');
       return;
     }
     const conflict = state.students.find(
       (s) =>
-        s.loginEmail.toLowerCase() === loginEmail.trim().toLowerCase() &&
+        s.loginEmail.toLowerCase() === cleanEmail &&
         s.id !== editingStudent?.id
     );
     if (conflict) {
-      setFormError('Já existe um aluno cadastrado com este e-mail.');
+      const msg = 'Já existe um aluno cadastrado com este e-mail.';
+      setFormError(msg);
+      notify(msg, 'error');
       return;
     }
 
-    if (editingStudent) {
-      updateStudent(editingStudent.id, {
-        fullName: fullName.trim(),
-        loginEmail: loginEmail.trim().toLowerCase(),
-        demoPassword: demoPassword.trim() || editingStudent.demoPassword,
-        targetCourse: targetCourse.trim() || editingStudent.targetCourse,
-        targetInstitution: targetInstitution.trim() || editingStudent.targetInstitution,
-        status,
-        reportPublished,
-      });
-      notify(`Acesso de ${fullName.trim()} atualizado com sucesso`);
-    } else {
-      const res = await addStudent({
-        fullName: fullName.trim(),
-        loginEmail: loginEmail.trim().toLowerCase(),
-        demoPassword: demoPassword.trim() || generateStudentPassword(),
-        targetCourse: targetCourse.trim() || 'ENEM / Vestibulares',
-        targetInstitution: targetInstitution.trim() || 'A definir',
-        enrollmentDate: new Date().toISOString().slice(0, 10),
-        status,
-        allowPasswordChange: true,
-        reportPublished,
-        notesPrivate: '',
-      });
-      if (!res.student) {
-        setFormError(res.error ?? 'Não foi possível cadastrar o aluno.');
-        return;
+    setSavingStudent(true);
+    try {
+      if (editingStudent) {
+        const res = await updateStudent(editingStudent.id, {
+          fullName: cleanName,
+          loginEmail: cleanEmail,
+          demoPassword: cleanPassword || undefined,
+          targetCourse: targetCourse.trim() || editingStudent.targetCourse,
+          targetInstitution: targetInstitution.trim() || editingStudent.targetInstitution,
+          status,
+          reportPublished,
+        });
+        if (!res.ok) {
+          const msg = res.error ?? 'Não foi possível atualizar o acesso do aluno.';
+          setFormError(msg);
+          notify(msg, 'error');
+          return;
+        }
+        notify(`Acesso de ${cleanName} atualizado com sucesso`);
+      } else {
+        const res = await addStudent({
+          fullName: cleanName,
+          loginEmail: cleanEmail,
+          demoPassword: cleanPassword,
+          targetCourse: targetCourse.trim() || 'ENEM / Vestibulares',
+          targetInstitution: targetInstitution.trim() || 'A definir',
+          enrollmentDate: new Date().toISOString().slice(0, 10),
+          status,
+          allowPasswordChange: true,
+          reportPublished,
+          notesPrivate: '',
+        });
+        if (!res.student) {
+          const msg = res.error ?? 'Não foi possível cadastrar o aluno no Firebase.';
+          setFormError(msg);
+          notify(msg, 'error');
+          return;
+        }
+        notify(`Aluno ${res.student.studentCode} cadastrado com sucesso`);
       }
-      notify(`Aluno ${res.student.studentCode} cadastrado com sucesso`);
+      setStudentDrawerOpen(false);
+    } finally {
+      setSavingStudent(false);
     }
-    setStudentDrawerOpen(false);
   };
 
   const handleSaveQuickAttendance = (e: React.FormEvent) => {
@@ -327,13 +361,29 @@ export function AdminOverviewModule({
           </div>
 
           {studentRows.length === 0 ? (
-            <div className="p-10 text-center space-y-2">
+            <div className="p-10 text-center space-y-3">
               <p className="text-sm font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
-                Nenhum aluno encontrado
+                {state.students.length === 0
+                  ? 'Nenhum aluno cadastrado ainda'
+                  : 'Nenhum aluno encontrado'}
               </p>
-              <p className="text-xs text-[#475569] dark:text-[#94A3B8]">
-                Ajuste a busca ou cadastre um novo estudante para começar.
+              <p className="text-xs text-[#475569] dark:text-[#94A3B8] max-w-sm mx-auto">
+                {state.students.length === 0
+                  ? 'Crie o primeiro estudante para gerar o acesso no Firebase Authentication e iniciar o acompanhamento.'
+                  : 'Ajuste o termo da busca ou cadastre um novo estudante.'}
               </p>
+              {state.students.length === 0 && (
+                <div className="pt-1">
+                  <button
+                    type="button"
+                    onClick={openNewStudentDrawer}
+                    className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 color-transition cursor-pointer shadow-xs"
+                  >
+                    <Plus className="w-4 h-4" />
+                    Cadastrar Primeiro Aluno
+                  </button>
+                </div>
+              )}
             </div>
           ) : (
             <div className="w-full">
@@ -543,14 +593,21 @@ export function AdminOverviewModule({
 
           <div>
             <label htmlFor="ov-st-pass" className="block text-xs font-semibold mb-1.5">
-              Senha individual
+              {editingStudent ? 'Nova senha (opcional — mín. 6 caracteres)' : 'Senha individual (mín. 6 caracteres) *'}
             </label>
             <div className="flex gap-2">
               <input
                 id="ov-st-pass"
                 type="text"
+                required={!editingStudent}
+                minLength={editingStudent ? undefined : 6}
                 value={demoPassword}
                 onChange={(e) => setDemoPassword(e.target.value)}
+                placeholder={
+                  editingStudent
+                    ? 'Deixe em branco para manter a senha atual'
+                    : 'Mínimo 6 caracteres'
+                }
                 className="flex-1 min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#1B2436] text-sm font-mono"
               />
               <button
@@ -643,9 +700,14 @@ export function AdminOverviewModule({
             </button>
             <button
               type="submit"
-              className="min-h-[44px] px-5 py-2 rounded-xl bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] text-white text-xs font-semibold cursor-pointer"
+              disabled={savingStudent}
+              className="min-h-[44px] px-5 py-2 rounded-xl bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
             >
-              {editingStudent ? 'Salvar Alterações' : 'Confirmar Cadastro'}
+              {savingStudent
+                ? 'Salvando...'
+                : editingStudent
+                  ? 'Salvar Alterações'
+                  : 'Confirmar Cadastro'}
             </button>
           </div>
         </form>

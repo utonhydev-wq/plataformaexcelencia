@@ -51,6 +51,47 @@ export const DEMO_ADMIN_CREDENTIALS = {
   name: 'Prof. Felipe Henry',
 };
 
+/**
+ * Estado inicial limpo para produção quando o Firebase está conectado
+ * (sem nenhum aluno ou dado fictício/seed).
+ */
+export function createEmptyProductionState(): PortalState {
+  return {
+    students: [],
+    subjects: INITIAL_SUBJECTS,
+    assessments: [],
+    essays: [],
+    questions: [],
+    attendance: [],
+    readings: [],
+    activities: [],
+    behaviors: [],
+    comments: [],
+    mastery: [],
+    difficulties: [],
+    goals: [],
+    schedules: [],
+    bulletins: [],
+    achievements: [],
+    notices: [],
+    alerts: [],
+    auditLogs: [],
+    settings: {
+      gradeWeightAssessments: 0.6,
+      gradeWeightEssays: 0.4,
+      prodWeightQuestions: 0.25,
+      prodWeightEssays: 0.25,
+      prodWeightReading: 0.15,
+      prodWeightActivities: 0.15,
+      prodWeightGoals: 0.1,
+      prodWeightRegularity: 0.1,
+      enableAnonymousClassComparison: true,
+      minStudentsForComparison: 2,
+      attendanceTargetPct: 85,
+    },
+  };
+}
+
 export function createDemoSeedState(): PortalState {
   const s1Id = 'demo-student-1';
   const s2Id = 'demo-student-2';

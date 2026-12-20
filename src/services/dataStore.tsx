@@ -8,21 +8,30 @@ import {
   updatePassword,
 } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
-import { createDemoSeedState, DEMO_ADMIN_CREDENTIALS } from '../data/demoSeed';
+import {
+  createDemoSeedState,
+  createEmptyProductionState,
+  DEMO_ADMIN_CREDENTIALS,
+} from '../data/demoSeed';
 import {
   ADMIN_INSTITUTIONAL_EMAIL,
   FIRESTORE_COLLECTIONS,
   auth,
   callDeleteStudentApi,
+  callUpsertStudentCredentialsApi,
   createStudentAuthAccount,
   db,
   deleteEssayAsset,
   isFirebaseConfigured,
   isOfficialAdminEmail,
+  isValidEmailAddress,
   loadPortalStateFromFirestore,
+  normalizeEmail,
   removeFirestoreDoc,
   resolveStudentAuthEmail,
+  translateFirebaseError,
   upsertFirestoreDoc,
+  upsertFirestoreDocStrict,
 } from '../lib/firebase';
 import type {
   AcademicBulletin,
@@ -79,11 +88,18 @@ function loadInitialLocalState(): PortalState {
 function serializeStudentForFirestore(student: Student): Record<string, unknown> {
   // Isola notas privadas (vão para student_private_notes) e nunca grava senha local no Firestore
   const { notesPrivate: _privateNotes, demoPassword: _localPass, ...publicFields } = student;
+  const cleanEmail = normalizeEmail(student.loginEmail);
   return {
     ...publicFields,
+    id: student.id,
+    authUid: student.authUid || student.id,
+    email: cleanEmail,
+    loginEmail: cleanEmail,
     published: Boolean(student.reportPublished),
   };
 }
+
+export type ToastTone = 'success' | 'info' | 'warning' | 'error';
 
 export interface PortalContextValue {
   state: PortalState;
@@ -91,8 +107,8 @@ export interface PortalContextValue {
   session: AuthSession | null;
   authChecked: boolean;
   isDemoMode: boolean;
-  toast: { id: number; message: string; tone: 'success' | 'info' | 'warning' } | null;
-  notify: (message: string, tone?: 'success' | 'info' | 'warning') => void;
+  toast: { id: number; message: string; tone: ToastTone } | null;
+  notify: (message: string, tone?: ToastTone) => void;
   dismissToast: () => void;
   loginUnified: (identifier: string, password: string) => Promise<{ ok: boolean; error?: string }>;
   loginAsAdmin: (email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
@@ -108,7 +124,7 @@ export interface PortalContextValue {
   addStudent: (
     input: Omit<Student, 'id' | 'studentCode' | 'updatedAt' | 'lgpdConsentAt'>
   ) => Promise<{ student: Student | null; error?: string }>;
-  updateStudent: (id: string, patch: Partial<Student>) => void;
+  updateStudent: (id: string, patch: Partial<Student>) => Promise<{ ok: boolean; error?: string }>;
   deleteStudent: (id: string) => Promise<{ ok: boolean; error?: string }>;
   addSubject: (subject: Omit<Subject, 'id' | 'order'>) => void;
   updateSubject: (id: string, patch: Partial<Subject>) => void;
@@ -174,21 +190,26 @@ const PortalContext = createContext<PortalContextValue | null>(null);
 
 export function PortalProvider({ children }: { children: React.ReactNode }) {
   const isDemoMode = !isFirebaseConfigured;
-  const [state, setState] = useState<PortalState>(() => loadInitialLocalState());
+  const [state, setState] = useState<PortalState>(() =>
+    isDemoMode ? loadInitialLocalState() : createEmptyProductionState()
+  );
   const [session, setSession] = useState<AuthSession | null>(null);
   const [authChecked, setAuthChecked] = useState<boolean>(isDemoMode);
   const [toast, setToast] = useState<{
     id: number;
     message: string;
-    tone: 'success' | 'info' | 'warning';
+    tone: ToastTone;
   } | null>(null);
 
-  const notify = (message: string, tone: 'success' | 'info' | 'warning' = 'success') => {
+  const notify = (message: string, tone: ToastTone = 'success') => {
     const id = Date.now();
     setToast({ id, message, tone });
-    window.setTimeout(() => {
-      setToast((curr) => (curr?.id === id ? null : curr));
-    }, 3600);
+    window.setTimeout(
+      () => {
+        setToast((curr) => (curr?.id === id ? null : curr));
+      },
+      tone === 'error' ? 5600 : 3600
+    );
   };
 
   const dismissToast = () => setToast(null);
@@ -338,7 +359,8 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     if (!auth || !db) {
       return { ok: false, error: 'Serviço de autenticação não inicializado.' };
     }
-    const cleanEmail = resolveStudentAuthEmail(identifierOrEmail);
+    const raw = identifierOrEmail.trim();
+    const cleanEmail = raw.includes('@') ? normalizeEmail(raw) : resolveStudentAuthEmail(raw);
     if (!cleanEmail) {
       return { ok: false, error: 'Informe um e-mail ou código de acesso válido.' };
     }
@@ -359,7 +381,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
           void upsertFirestoreDoc(FIRESTORE_COLLECTIONS.users, cred.user.uid, {
             role: 'admin',
             fullName: 'Prof. Felipe Henry',
-            email: (cred.user.email ?? cleanEmail).toLowerCase(),
+            email: normalizeEmail(cred.user.email ?? cleanEmail),
             isActive: true,
             createdAt: new Date().toISOString(),
           });
@@ -417,8 +439,14 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
         }));
       }
       return { ok: true };
-    } catch {
-      return { ok: false, error: 'E-mail, código ou senha incorretos. Verifique seus dados de acesso.' };
+    } catch (err) {
+      return {
+        ok: false,
+        error: translateFirebaseError(
+          err,
+          'E-mail, código ou senha incorretos. Verifique seus dados de acesso.'
+        ),
+      };
     }
   };
 
@@ -631,20 +659,39 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     if (!isAdminSession()) return { student: null, error: 'Ação exclusiva do administrador.' };
 
     const nextStudentCode = generateNextStudentCode(state.students);
-    const normalizedLoginEmail = resolveStudentAuthEmail(
-      (input.loginEmail ?? '').trim() || nextStudentCode
-    );
+    const rawEmail = (input.loginEmail ?? '').trim();
+    const cleanEmail = rawEmail
+      ? rawEmail.includes('@')
+        ? normalizeEmail(rawEmail)
+        : resolveStudentAuthEmail(rawEmail)
+      : resolveStudentAuthEmail(nextStudentCode);
+
+    if (!cleanEmail || !isValidEmailAddress(cleanEmail)) {
+      return {
+        student: null,
+        error: 'Informe um e-mail válido para cadastrar o estudante.',
+      };
+    }
+
+    const passwordToUse = (input.demoPassword ?? '').trim();
+    if (passwordToUse.length < 6) {
+      return {
+        student: null,
+        error: 'A senha do aluno deve conter no mínimo 6 caracteres.',
+      };
+    }
 
     let studentId = uid('st');
     let authUid: string | undefined;
 
     if (!isDemoMode) {
-      const passwordToUse = (input.demoPassword ?? '').trim();
-      const createdAuth = await createStudentAuthAccount(normalizedLoginEmail, passwordToUse);
+      const createdAuth = await createStudentAuthAccount(cleanEmail, passwordToUse);
       if (createdAuth.error || !createdAuth.uid) {
         return {
           student: null,
-          error: createdAuth.error || 'Não foi possível criar a conta do aluno no Firebase Auth.',
+          error:
+            createdAuth.error ||
+            'Não foi possível criar a conta do aluno no Firebase Authentication.',
         };
       }
       studentId = createdAuth.uid;
@@ -654,7 +701,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     const now = new Date().toISOString();
     const newStudent: Student = {
       ...input,
-      loginEmail: normalizedLoginEmail || input.loginEmail,
+      loginEmail: cleanEmail,
       id: studentId,
       authUid,
       studentCode: nextStudentCode,
@@ -663,25 +710,39 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     };
 
     if (!isDemoMode) {
-      await Promise.all([
-        upsertFirestoreDoc(FIRESTORE_COLLECTIONS.users, newStudent.id, {
+      // Gravação estrita no Cloud Firestore: se houver erro (ex.: permission-denied),
+      // nunca salva apenas no estado local fingindo que deu certo.
+      const studentWrite = await upsertFirestoreDocStrict(
+        FIRESTORE_COLLECTIONS.students,
+        newStudent.id,
+        serializeStudentForFirestore(newStudent)
+      );
+      if (studentWrite.ok === false) {
+        return { student: null, error: studentWrite.error };
+      }
+
+      const [userWrite, notesWrite] = await Promise.all([
+        upsertFirestoreDocStrict(FIRESTORE_COLLECTIONS.users, newStudent.id, {
           role: 'student',
           fullName: newStudent.fullName,
-          email: newStudent.loginEmail,
+          email: cleanEmail,
+          authUid: newStudent.authUid ?? newStudent.id,
           studentCode: newStudent.studentCode,
           isActive: newStudent.status === 'active',
           createdAt: now,
         }),
-        upsertFirestoreDoc(
-          FIRESTORE_COLLECTIONS.students,
-          newStudent.id,
-          serializeStudentForFirestore(newStudent)
-        ),
-        upsertFirestoreDoc('student_private_notes' as never, newStudent.id, {
+        upsertFirestoreDocStrict('student_private_notes', newStudent.id, {
           notesPrivate: newStudent.notesPrivate,
           updatedAt: now,
         }),
       ]);
+
+      if (userWrite.ok === false) {
+        return { student: null, error: userWrite.error };
+      }
+      if (notesWrite.ok === false) {
+        return { student: null, error: notesWrite.error };
+      }
     }
 
     setState((prev) => ({
@@ -697,49 +758,154 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     return { student: newStudent };
   };
 
-  const updateStudent = (id: string, patch: Partial<Student>) => {
-    if (!isAdminSession()) return;
+  const updateStudent: PortalContextValue['updateStudent'] = async (id, patch) => {
+    if (!isAdminSession()) return { ok: false, error: 'Ação exclusiva do administrador.' };
+
+    const old = state.students.find((s) => s.id === id);
+    if (!old) {
+      return { ok: false, error: 'Estudante não localizado.' };
+    }
+
+    const cleanPatchEmail =
+      patch.loginEmail !== undefined ? normalizeEmail(patch.loginEmail) : old.loginEmail;
+    if (!cleanPatchEmail || !isValidEmailAddress(cleanPatchEmail)) {
+      return { ok: false, error: 'Informe um e-mail válido para o aluno.' };
+    }
+
+    const requestedPassword =
+      typeof patch.demoPassword === 'string' ? patch.demoPassword.trim() : '';
+    if (requestedPassword && requestedPassword.length < 6) {
+      return { ok: false, error: 'A senha do aluno deve conter no mínimo 6 caracteres.' };
+    }
+
     const now = new Date().toISOString();
-    setState((prev) => {
-      const old = prev.students.find((s) => s.id === id);
-      const updated = old ? { ...old, ...patch, updatedAt: now } : null;
-      if (updated && !isDemoMode) {
-        void upsertFirestoreDoc(
-          FIRESTORE_COLLECTIONS.students,
-          id,
-          serializeStudentForFirestore(updated)
-        );
-        void upsertFirestoreDoc(FIRESTORE_COLLECTIONS.users, id, {
-          fullName: updated.fullName,
-          email: updated.loginEmail,
-          isActive: updated.status === 'active',
+    let resolvedAuthUid = old.authUid;
+
+    if (!isDemoMode) {
+      const emailChanged = cleanPatchEmail !== normalizeEmail(old.loginEmail);
+      const statusChanged = patch.status !== undefined && patch.status !== old.status;
+      const shouldSyncAuth =
+        emailChanged || Boolean(requestedPassword) || statusChanged || !old.authUid;
+
+      if (shouldSyncAuth) {
+        const authRes = await callUpsertStudentCredentialsApi({
+          studentId: old.id,
+          authUid: old.authUid,
+          email: cleanPatchEmail,
+          previousEmail: old.loginEmail,
+          password: requestedPassword || undefined,
+          displayName: (patch.fullName ?? old.fullName).trim(),
+          disabled: (patch.status ?? old.status) !== 'active',
         });
-        if (patch.notesPrivate !== undefined) {
-          void upsertFirestoreDoc('student_private_notes' as never, id, {
-            notesPrivate: patch.notesPrivate,
-            updatedAt: now,
-          });
+        if (!authRes.ok) {
+          return {
+            ok: false,
+            error:
+              authRes.error ||
+              'Não foi possível atualizar as credenciais do aluno no Firebase Authentication.',
+          };
+        }
+        if (authRes.uid) {
+          resolvedAuthUid = authRes.uid;
         }
       }
+
+      const updatedForFirestore: Student = {
+        ...old,
+        ...patch,
+        loginEmail: cleanPatchEmail,
+        authUid: resolvedAuthUid || old.id,
+        updatedAt: now,
+      };
+
+      const studentWrite = await upsertFirestoreDocStrict(
+        FIRESTORE_COLLECTIONS.students,
+        id,
+        serializeStudentForFirestore(updatedForFirestore)
+      );
+      if (studentWrite.ok === false) {
+        return { ok: false, error: studentWrite.error };
+      }
+
+      const userWrite = await upsertFirestoreDocStrict(FIRESTORE_COLLECTIONS.users, id, {
+        role: 'student',
+        fullName: updatedForFirestore.fullName,
+        email: cleanPatchEmail,
+        authUid: updatedForFirestore.authUid,
+        studentCode: updatedForFirestore.studentCode,
+        isActive: updatedForFirestore.status === 'active',
+        updatedAt: now,
+      });
+      if (userWrite.ok === false) {
+        return { ok: false, error: userWrite.error };
+      }
+
+      // Se um aluno legado recebeu um novo UID no Firebase Auth diferente do ID do documento,
+      // espelha também em students/{authUid} e users/{authUid} para que o login do aluno encontre seu perfil.
+      if (resolvedAuthUid && resolvedAuthUid !== id) {
+        await Promise.all([
+          upsertFirestoreDocStrict(
+            FIRESTORE_COLLECTIONS.students,
+            resolvedAuthUid,
+            serializeStudentForFirestore({ ...updatedForFirestore, id: resolvedAuthUid })
+          ),
+          upsertFirestoreDocStrict(FIRESTORE_COLLECTIONS.users, resolvedAuthUid, {
+            role: 'student',
+            fullName: updatedForFirestore.fullName,
+            email: cleanPatchEmail,
+            authUid: resolvedAuthUid,
+            studentCode: updatedForFirestore.studentCode,
+            isActive: updatedForFirestore.status === 'active',
+            updatedAt: now,
+          }),
+        ]);
+      }
+
+      if (patch.notesPrivate !== undefined) {
+        const notesWrite = await upsertFirestoreDocStrict('student_private_notes', id, {
+          notesPrivate: patch.notesPrivate,
+          updatedAt: now,
+        });
+        if (notesWrite.ok === false) {
+          return { ok: false, error: notesWrite.error };
+        }
+      }
+    }
+
+    setState((prev) => {
+      const current = prev.students.find((s) => s.id === id);
+      const nextPatch: Partial<Student> = {
+        ...patch,
+        loginEmail: cleanPatchEmail,
+        authUid: resolvedAuthUid ?? current?.authUid,
+        updatedAt: now,
+      };
       return {
         ...prev,
-        students: prev.students.map((s) => (s.id === id ? { ...s, ...patch, updatedAt: now } : s)),
+        students: prev.students.map((s) => (s.id === id ? { ...s, ...nextPatch } : s)),
         auditLogs: appendAudit(prev, {
           operation: patch.reportPublished !== undefined ? 'PUBLISH' : 'UPDATE',
           entity: 'students',
-          recordId: old?.studentCode ?? id,
-          previousValue: old ? `${old.fullName} [${old.status}]` : undefined,
-          currentValue: JSON.stringify(patch),
+          recordId: current?.studentCode ?? id,
+          previousValue: current ? `${current.fullName} [${current.status}]` : undefined,
+          currentValue: `${nextPatch.fullName ?? current?.fullName ?? ''} (${cleanPatchEmail})`,
         }),
       };
     });
+    return { ok: true };
   };
 
   const deleteStudent = async (id: string) => {
     if (!isAdminSession()) return { ok: false, error: 'Ação exclusiva do administrador.' };
 
+    const target = state.students.find((s) => s.id === id);
+
     if (!isDemoMode) {
-      const apiRes = await callDeleteStudentApi(id);
+      const apiRes = await callDeleteStudentApi({
+        studentId: id,
+        authUid: target?.authUid,
+        email: target?.loginEmail,
+      });
       if (!apiRes.ok) {
         return apiRes;
       }

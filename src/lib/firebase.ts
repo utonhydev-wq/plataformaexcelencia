@@ -31,10 +31,19 @@ import type { PortalState } from '../types/academic';
 import {
   DEFAULT_ADMIN_EMAIL,
   isOfficialAdminEmail,
+  isValidEmailAddress,
+  normalizeEmail,
   resolveStudentAuthEmail,
+  translateFirebaseError,
 } from '../utils/authHelpers';
 
-export { isOfficialAdminEmail, resolveStudentAuthEmail };
+export {
+  isOfficialAdminEmail,
+  isValidEmailAddress,
+  normalizeEmail,
+  resolveStudentAuthEmail,
+  translateFirebaseError,
+};
 
 const firebaseConfig: FirebaseOptions = {
   apiKey: (import.meta.env.VITE_FIREBASE_API_KEY as string | undefined)?.trim() ?? '',
@@ -134,11 +143,14 @@ export async function createStudentAuthAccount(
   password: string
 ): Promise<{ uid: string | null; authEmail?: string; error?: string }> {
   if (!isFirebaseConfigured || !secondaryAuth) {
-    return { uid: null };
+    return { uid: null, error: 'Firebase Authentication não está configurado neste ambiente.' };
   }
   const cleanEmail = resolveStudentAuthEmail(emailOrAccessCode);
-  if (!cleanEmail || password.length < 6) {
-    return { uid: null, error: 'Informe um e-mail ou código válido e senha com no mínimo 6 caracteres.' };
+  if (!cleanEmail || !isValidEmailAddress(cleanEmail)) {
+    return { uid: null, error: 'Informe um e-mail válido para criar o acesso do estudante.' };
+  }
+  if (!password || password.length < 6) {
+    return { uid: null, error: 'A senha do aluno deve conter no mínimo 6 caracteres.' };
   }
   try {
     await setPersistence(secondaryAuth, inMemoryPersistence);
@@ -146,17 +158,13 @@ export async function createStudentAuthAccount(
     const createdUid = cred.user.uid;
     return { uid: createdUid, authEmail: cleanEmail };
   } catch (err: unknown) {
-    const code = (err as { code?: string })?.code ?? '';
-    if (code === 'auth/email-already-in-use') {
-      return { uid: null, error: 'Este e-mail já está cadastrado no Firebase Authentication.' };
-    }
-    if (code === 'auth/invalid-email') {
-      return { uid: null, error: 'Formato de e-mail inválido.' };
-    }
-    if (code === 'auth/weak-password') {
-      return { uid: null, error: 'A senha deve ter no mínimo 6 caracteres.' };
-    }
-    return { uid: null, error: 'Não foi possível criar o acesso do estudante no Firebase Auth.' };
+    return {
+      uid: null,
+      error: translateFirebaseError(
+        err,
+        'Não foi possível criar o acesso do estudante no Firebase Authentication.'
+      ),
+    };
   } finally {
     try {
       await signOut(secondaryAuth);
@@ -286,6 +294,34 @@ export async function upsertFirestoreDoc(
   }
 }
 
+/**
+ * Grava documento no Cloud Firestore propagando o erro real traduzido
+ * (usado em operações críticas como cadastro/edição de alunos para nunca mascarar falhas).
+ */
+export async function upsertFirestoreDocStrict(
+  collectionName: FirestoreCollectionName | 'student_private_notes',
+  docId: string,
+  payload: Record<string, unknown>
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (!isFirebaseConfigured || !db || !docId) {
+    return { ok: false, error: 'Cloud Firestore não inicializado.' };
+  }
+  try {
+    const clean = stripUndefined(payload);
+    await setDoc(doc(db, collectionName, docId), clean, { merge: true });
+    return { ok: true };
+  } catch (err) {
+    console.error(`[Firestore] Falha crítica ao gravar em ${collectionName}/${docId}:`, err);
+    return {
+      ok: false,
+      error: translateFirebaseError(
+        err,
+        `Falha ao salvar dados em ${collectionName} no Cloud Firestore.`
+      ),
+    };
+  }
+}
+
 export async function removeFirestoreDoc(
   collectionName: FirestoreCollectionName,
   docId: string
@@ -375,8 +411,17 @@ export async function loadPortalStateFromFirestore(
         getDoc(doc(db, FIRESTORE_COLLECTIONS.settings, 'global')),
       ]);
 
+      const normalizedStudents = students.map((raw) => {
+        const rec = raw as PortalState['students'][number] & { email?: string };
+        return {
+          ...rec,
+          loginEmail: normalizeEmail(rec.loginEmail || rec.email || ''),
+          authUid: rec.authUid || rec.id,
+        };
+      });
+
       return {
-        students,
+        students: normalizedStudents,
         subjects: subjects.length > 0 ? subjects : fallbackState?.subjects,
         assessments,
         essays,
@@ -405,7 +450,17 @@ export async function loadPortalStateFromFirestore(
 
     const studentDocSnap = await getDoc(doc(db, FIRESTORE_COLLECTIONS.students, studentUid));
     const students = studentDocSnap.exists()
-      ? [({ ...studentDocSnap.data(), id: studentDocSnap.id } as PortalState['students'][number])]
+      ? [
+          (() => {
+            const raw = studentDocSnap.data() as PortalState['students'][number] & { email?: string };
+            return {
+              ...raw,
+              id: studentDocSnap.id,
+              loginEmail: normalizeEmail(raw.loginEmail || raw.email || ''),
+              authUid: raw.authUid || studentDocSnap.id,
+            };
+          })(),
+        ]
       : [];
 
     const [
@@ -554,14 +609,23 @@ export async function loadPortalStateFromFirestore(
 }
 
 /**
- * Chama a rota serverless `/api/delete-student` na Vercel para excluir com segurança
- * a conta no Firebase Authentication e todos os documentos relacionados no Firestore.
+ * Chama a rota serverless unificada `/api/delete-student` na Vercel para atualizar
+ * e-mail/senha do aluno no Firebase Authentication (ou criar a conta caso ainda não exista).
  */
-export async function callDeleteStudentApi(
-  studentId: string
-): Promise<{ ok: boolean; error?: string }> {
+export async function callUpsertStudentCredentialsApi(params: {
+  studentId: string;
+  authUid?: string;
+  email: string;
+  previousEmail?: string;
+  password?: string;
+  displayName?: string;
+  disabled?: boolean;
+}): Promise<{ ok: boolean; uid?: string; email?: string; created?: boolean; error?: string }> {
   if (!isFirebaseConfigured || !auth?.currentUser) {
-    return { ok: true };
+    return {
+      ok: false,
+      error: 'Sessão administrativa do Firebase não autenticada. Faça login novamente.',
+    };
   }
   try {
     const idToken = await auth.currentUser.getIdToken();
@@ -571,14 +635,82 @@ export async function callDeleteStudentApi(
         'Content-Type': 'application/json',
         Authorization: `Bearer ${idToken}`,
       },
-      body: JSON.stringify({ studentId }),
+      body: JSON.stringify({
+        action: 'upsert-credentials',
+        studentId: params.studentId,
+        authUid: params.authUid,
+        email: normalizeEmail(params.email),
+        previousEmail: params.previousEmail ? normalizeEmail(params.previousEmail) : undefined,
+        password: params.password?.trim() || undefined,
+        displayName: params.displayName?.trim() || undefined,
+        disabled: params.disabled,
+      }),
     });
+    const payload = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      uid?: string;
+      email?: string;
+      created?: boolean;
+      error?: string;
+    };
     if (!res.ok) {
-      const payload = (await res.json().catch(() => ({}))) as { error?: string };
+      return {
+        ok: false,
+        error:
+          payload.error ||
+          'Falha ao sincronizar credenciais do estudante no Firebase Authentication.',
+      };
+    }
+    return {
+      ok: true,
+      uid: payload.uid,
+      email: payload.email,
+      created: payload.created,
+    };
+  } catch {
+    return {
+      ok: false,
+      error: 'Erro de rede ao comunicar com /api/delete-student na Vercel.',
+    };
+  }
+}
+
+/**
+ * Chama a rota serverless `/api/delete-student` na Vercel para excluir com segurança
+ * a conta no Firebase Authentication (se existir) e todos os documentos relacionados no Firestore.
+ */
+export async function callDeleteStudentApi(params: {
+  studentId: string;
+  authUid?: string;
+  email?: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  if (!isFirebaseConfigured || !auth?.currentUser) {
+    return {
+      ok: false,
+      error: 'Sessão administrativa do Firebase não autenticada. Faça login novamente.',
+    };
+  }
+  try {
+    const idToken = await auth.currentUser.getIdToken();
+    const res = await fetch('/api/delete-student', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({
+        action: 'delete',
+        studentId: params.studentId,
+        authUid: params.authUid,
+        email: params.email ? normalizeEmail(params.email) : undefined,
+      }),
+    });
+    const payload = (await res.json().catch(() => ({}))) as { error?: string };
+    if (!res.ok) {
       return { ok: false, error: payload.error || 'Falha ao excluir estudante no servidor.' };
     }
     return { ok: true };
   } catch {
-    return { ok: false, error: 'Erro de rede ao comunicar com /api/delete-student.' };
+    return { ok: false, error: 'Erro de rede ao comunicar com /api/delete-student na Vercel.' };
   }
 }

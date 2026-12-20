@@ -3,8 +3,19 @@ import assert from 'node:assert/strict';
 import {
   DEFAULT_ADMIN_EMAIL,
   isOfficialAdminEmail,
+  isValidEmailAddress,
+  normalizeEmail,
   resolveStudentAuthEmail,
+  translateFirebaseError,
 } from './authHelpers';
+
+test('normalizeEmail and isValidEmailAddress sanitize and validate email inputs', () => {
+  assert.equal(normalizeEmail('  Aluno.Teste@Gmail.COM  '), 'aluno.teste@gmail.com');
+  assert.equal(isValidEmailAddress('  Clara.Mendes@Exemplo.com '), true);
+  assert.equal(isValidEmailAddress('sem-arroba'), false);
+  assert.equal(isValidEmailAddress('a@b'), false);
+  assert.equal(isValidEmailAddress(''), false);
+});
 
 test('resolveStudentAuthEmail preserves real email addresses and converts student access codes', () => {
   assert.equal(
@@ -37,4 +48,15 @@ test('isOfficialAdminEmail matches the official teacher email case-insensitively
     isOfficialAdminEmail('feliphenry41@gmail.com', 'custom.admin@escola.com'),
     false
   );
+});
+
+test('translateFirebaseError returns clear Portuguese messages for Auth and Firestore errors', () => {
+  assert.match(
+    translateFirebaseError({ code: 'auth/email-already-in-use' }),
+    /já está cadastrado/i
+  );
+  assert.match(translateFirebaseError({ code: 'auth/weak-password' }), /mínimo 6 caracteres/i);
+  assert.match(translateFirebaseError({ code: 'permission-denied' }), /Permissão negada/i);
+  assert.match(translateFirebaseError({ code: 'auth/invalid-email' }), /e-mail inválido/i);
+  assert.equal(translateFirebaseError({ code: 'unknown' }, 'Erro padrão'), 'Erro padrão');
 });

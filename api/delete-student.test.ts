@@ -5,7 +5,9 @@ import handler, {
   createGoogleServiceAccountJwt,
   isAuthorizedAdminEmail,
   isValidDocumentId,
+  isValidEmail,
   normalizePrivateKey,
+  translateIdentityToolkitError,
 } from './delete-student';
 
 test('normalizePrivateKey unescapes literal \\n sequences and strips wrapping quotes', () => {
@@ -26,6 +28,14 @@ test('isValidDocumentId accepts safe Firestore IDs and rejects traversal or inje
   assert.equal(isValidDocumentId(null), false);
 });
 
+test('isValidEmail validates emails cleanly', () => {
+  assert.equal(isValidEmail('aluno@escola.com.br'), true);
+  assert.equal(isValidEmail('  ALUNO@TESTE.COM  '), true);
+  assert.equal(isValidEmail('invalido'), false);
+  assert.equal(isValidEmail('a@b'), false);
+  assert.equal(isValidEmail(null), false);
+});
+
 test('isAuthorizedAdminEmail allows only the official teacher email', () => {
   assert.equal(isAuthorizedAdminEmail('feliphenry41@gmail.com'), true);
   assert.equal(isAuthorizedAdminEmail('  FELIPHENRY41@GMAIL.COM  '), true);
@@ -34,6 +44,14 @@ test('isAuthorizedAdminEmail allows only the official teacher email', () => {
   assert.equal(isAuthorizedAdminEmail(undefined), false);
   assert.equal(isAuthorizedAdminEmail('admin@custom.edu.br', 'admin@custom.edu.br'), true);
   assert.equal(isAuthorizedAdminEmail('feliphenry41@gmail.com', 'admin@custom.edu.br'), false);
+});
+
+test('translateIdentityToolkitError maps Firebase REST codes to Portuguese responses', () => {
+  assert.equal(translateIdentityToolkitError('EMAIL_EXISTS', 'fallback').status, 409);
+  assert.match(translateIdentityToolkitError('EMAIL_EXISTS', 'fallback').message, /já está em uso/i);
+  assert.equal(translateIdentityToolkitError('WEAK_PASSWORD : ...', 'fallback').status, 400);
+  assert.equal(translateIdentityToolkitError('PERMISSION_DENIED', 'fallback').status, 403);
+  assert.equal(translateIdentityToolkitError('SOMETHING_ELSE', 'fallback').status, 500);
 });
 
 test('createGoogleServiceAccountJwt produces a cryptographically valid RS256 JWT', () => {
@@ -71,7 +89,7 @@ test('createGoogleServiceAccountJwt produces a cryptographically valid RS256 JWT
   assert.equal(verifier.verify(publicKey, Buffer.from(encodedSignature, 'base64url')), true);
 });
 
-test('handler enforces POST, Bearer token, and safe studentId validation', async () => {
+test('handler enforces POST, Bearer token, action, safe studentId, and credential validation', async () => {
   let statusCode = 0;
   let body: unknown = null;
   const mockRes = {
@@ -99,7 +117,47 @@ test('handler enforces POST, Bearer token, and safe studentId validation', async
     {
       method: 'POST',
       headers: { authorization: 'Bearer fake-token' },
+      body: { action: 'invalid-action', studentId: 'st-1' },
+    },
+    mockRes
+  );
+  assert.equal(statusCode, 400);
+
+  await handler(
+    {
+      method: 'POST',
+      headers: { authorization: 'Bearer fake-token' },
       body: { studentId: '../users/admin' },
+    },
+    mockRes
+  );
+  assert.equal(statusCode, 400);
+
+  await handler(
+    {
+      method: 'POST',
+      headers: { authorization: 'Bearer fake-token' },
+      body: {
+        action: 'upsert-credentials',
+        studentId: 'st-1',
+        email: 'email-invalido',
+        password: '123',
+      },
+    },
+    mockRes
+  );
+  assert.equal(statusCode, 400);
+
+  await handler(
+    {
+      method: 'POST',
+      headers: { authorization: 'Bearer fake-token' },
+      body: {
+        action: 'upsert-credentials',
+        studentId: 'st-1',
+        email: 'aluno@teste.com',
+        password: '123',
+      },
     },
     mockRes
   );

@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 
 export function SlideOverDrawer({
@@ -29,7 +30,7 @@ export function SlideOverDrawer({
 
   if (!open) return null;
 
-  return (
+  const drawerContent = (
     <div
       className="fixed inset-0 z-[60] flex justify-end no-print"
       role="dialog"
@@ -73,4 +74,6 @@ export function SlideOverDrawer({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(drawerContent, document.body) : drawerContent;
 }

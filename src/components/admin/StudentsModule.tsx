@@ -80,6 +80,7 @@ export function StudentsModule({
   const [reportPublished, setReportPublished] = useState(true);
   const [notesPrivate, setNotesPrivate] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
   const resetForm = () => {
     setEditingId(null);
@@ -115,54 +116,87 @@ export function StudentsModule({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
-    if (!fullName.trim() || !loginEmail.trim()) {
-      setFormError('Nome completo e e-mail de login são obrigatórios.');
+    const cleanName = fullName.trim();
+    const cleanEmail = loginEmail.trim().toLowerCase();
+    const cleanPassword = demoPassword.trim();
+
+    if (!cleanName || !cleanEmail) {
+      const msg = 'Nome completo e e-mail de login são obrigatórios.';
+      setFormError(msg);
+      notify(msg, 'error');
+      return;
+    }
+    if (!editingId && cleanPassword.length < 6) {
+      const msg = 'A senha do novo aluno deve conter no mínimo 6 caracteres.';
+      setFormError(msg);
+      notify(msg, 'error');
+      return;
+    }
+    if (editingId && cleanPassword.length > 0 && cleanPassword.length < 6) {
+      const msg = 'A nova senha do aluno deve conter no mínimo 6 caracteres.';
+      setFormError(msg);
+      notify(msg, 'error');
       return;
     }
     const emailConflict = state.students.find(
-      (s) => s.loginEmail.toLowerCase() === loginEmail.trim().toLowerCase() && s.id !== editingId
+      (s) => s.loginEmail.toLowerCase() === cleanEmail && s.id !== editingId
     );
     if (emailConflict) {
-      setFormError('Já existe um aluno cadastrado com este e-mail de login.');
+      const msg = 'Já existe um aluno cadastrado com este e-mail de login.';
+      setFormError(msg);
+      notify(msg, 'error');
       return;
     }
 
-    if (editingId) {
-      updateStudent(editingId, {
-        fullName: fullName.trim(),
-        loginEmail: loginEmail.trim().toLowerCase(),
-        demoPassword: demoPassword || undefined,
-        targetCourse: targetCourse.trim(),
-        targetInstitution: targetInstitution.trim(),
-        enrollmentDate,
-        status,
-        allowPasswordChange,
-        reportPublished,
-        notesPrivate,
-      });
-      notify('Cadastro e acesso do aluno atualizados');
-    } else {
-      const res = await addStudent({
-        fullName: fullName.trim(),
-        loginEmail: loginEmail.trim().toLowerCase(),
-        demoPassword: demoPassword || generateStudentPassword(),
-        targetCourse: targetCourse.trim() || 'A definir',
-        targetInstitution: targetInstitution.trim() || 'ENEM / Vestibulares',
-        enrollmentDate,
-        status,
-        allowPasswordChange,
-        reportPublished,
-        notesPrivate,
-      });
-      if (!res.student) {
-        setFormError(res.error ?? 'Não foi possível cadastrar o estudante.');
-        return;
+    setSaving(true);
+    try {
+      if (editingId) {
+        const res = await updateStudent(editingId, {
+          fullName: cleanName,
+          loginEmail: cleanEmail,
+          demoPassword: cleanPassword || undefined,
+          targetCourse: targetCourse.trim(),
+          targetInstitution: targetInstitution.trim(),
+          enrollmentDate,
+          status,
+          allowPasswordChange,
+          reportPublished,
+          notesPrivate,
+        });
+        if (!res.ok) {
+          const msg = res.error ?? 'Não foi possível atualizar o cadastro do aluno.';
+          setFormError(msg);
+          notify(msg, 'error');
+          return;
+        }
+        notify('Cadastro e acesso do aluno atualizados');
+      } else {
+        const res = await addStudent({
+          fullName: cleanName,
+          loginEmail: cleanEmail,
+          demoPassword: cleanPassword,
+          targetCourse: targetCourse.trim() || 'A definir',
+          targetInstitution: targetInstitution.trim() || 'ENEM / Vestibulares',
+          enrollmentDate,
+          status,
+          allowPasswordChange,
+          reportPublished,
+          notesPrivate,
+        });
+        if (!res.student) {
+          const msg = res.error ?? 'Não foi possível cadastrar o estudante no Firebase.';
+          setFormError(msg);
+          notify(msg, 'error');
+          return;
+        }
+        notify(`Aluno ${res.student.fullName} cadastrado com sucesso`);
       }
-      notify(`Aluno ${res.student.fullName} cadastrado com sucesso`);
-    }
 
-    resetForm();
-    setDrawerOpen(false);
+      resetForm();
+      setDrawerOpen(false);
+    } finally {
+      setSaving(false);
+    }
   };
 
   const copyCredentials = async (s: Student) => {
@@ -280,8 +314,32 @@ export function StudentsModule({
       {/* Lista fluida de Alunos — zero rolagem horizontal no mobile e desktop */}
       <section className={`${CARD_CLASS} overflow-visible`}>
         {filteredRows.length === 0 ? (
-          <div className="p-8 text-center text-sm text-slate-500 dark:text-[#94A3B8]">
-            Nenhum aluno corresponde aos critérios de busca.
+          <div className="p-10 text-center space-y-3">
+            <p className="text-sm font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
+              {state.students.length === 0
+                ? 'Nenhum aluno cadastrado ainda'
+                : 'Nenhum aluno corresponde aos critérios de busca'}
+            </p>
+            <p className="text-xs text-slate-500 dark:text-[#94A3B8] max-w-sm mx-auto">
+              {state.students.length === 0
+                ? 'Cadastre o primeiro estudante para criar o acesso individual no Firebase e começar a lançar avaliações e redações.'
+                : 'Tente alterar o filtro ou limpar o campo de busca.'}
+            </p>
+            {state.students.length === 0 && (
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetForm();
+                    setDrawerOpen(true);
+                  }}
+                  className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] text-white text-sm font-semibold inline-flex items-center gap-2 cursor-pointer"
+                >
+                  <UserPlus className="w-4 h-4" />
+                  Cadastrar Primeiro Aluno
+                </button>
+              </div>
+            )}
           </div>
         ) : (
           <div className="w-full">
@@ -403,9 +461,13 @@ export function StudentsModule({
                               ) : (
                                 <Lock className="w-4 h-4 text-amber-500" />
                               ),
-                            onClick: () => {
+                            onClick: async () => {
                               const nextStatus = s.status === 'blocked' ? 'active' : 'blocked';
-                              updateStudent(s.id, { status: nextStatus });
+                              const res = await updateStudent(s.id, { status: nextStatus });
+                              if (!res.ok) {
+                                notify(res.error ?? 'Falha ao atualizar status do aluno', 'error');
+                                return;
+                              }
                               notify(
                                 nextStatus === 'blocked'
                                   ? `Acesso de ${cleanName} bloqueado`
@@ -417,9 +479,13 @@ export function StudentsModule({
                             id: 'archive',
                             label: s.status === 'archived' ? 'Desarquivar aluno' : 'Arquivar aluno',
                             icon: <Archive className="w-4 h-4 text-slate-500 dark:text-slate-300" />,
-                            onClick: () => {
+                            onClick: async () => {
                               const nextStatus = s.status === 'archived' ? 'active' : 'archived';
-                              updateStudent(s.id, { status: nextStatus });
+                              const res = await updateStudent(s.id, { status: nextStatus });
+                              if (!res.ok) {
+                                notify(res.error ?? 'Falha ao atualizar situação do aluno', 'error');
+                                return;
+                              }
                               notify(
                                 nextStatus === 'archived'
                                   ? `Aluno ${cleanName} arquivado`
@@ -437,7 +503,7 @@ export function StudentsModule({
                               if (res.ok) {
                                 notify(`Cadastro de ${cleanName} excluído`);
                               } else {
-                                notify(res.error ?? 'Falha ao excluir estudante', 'warning');
+                                notify(res.error ?? 'Falha ao excluir estudante', 'error');
                               }
                             },
                           },
@@ -474,10 +540,11 @@ export function StudentsModule({
             <button
               type="submit"
               form="student-drawer-form"
-              className="min-h-[44px] px-5 py-2 rounded-xl bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] text-white text-sm font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              disabled={saving}
+              className="min-h-[44px] px-5 py-2 rounded-xl bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] text-white text-sm font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
             >
               <Plus className="w-4 h-4" />
-              {editingId ? 'Salvar Alterações' : 'Confirmar Cadastro'}
+              {saving ? 'Salvando...' : editingId ? 'Salvar Alterações' : 'Confirmar Cadastro'}
             </button>
           </div>
         }
@@ -515,14 +582,21 @@ export function StudentsModule({
 
           <div>
             <label htmlFor="st-pass" className="block text-xs font-medium text-slate-600 dark:text-[#94A3B8] mb-1">
-              Senha individual
+              {editingId ? 'Nova senha (opcional — mín. 6 caracteres)' : 'Senha individual (mín. 6 caracteres) *'}
             </label>
             <div className="flex gap-2">
               <input
                 id="st-pass"
                 type="text"
+                required={!editingId}
+                minLength={editingId ? undefined : 6}
                 value={demoPassword}
                 onChange={(e) => setDemoPassword(e.target.value)}
+                placeholder={
+                  editingId
+                    ? 'Deixe em branco para manter a senha atual'
+                    : 'Mínimo 6 caracteres'
+                }
                 className={`flex-1 ${INPUT_CLASS} font-mono`}
               />
               <button
@@ -792,8 +866,14 @@ export function IndividualReportsModule({
 
         <button
           type="button"
-          onClick={() => {
-            updateStudent(student.id, { reportPublished: !student.reportPublished });
+          onClick={async () => {
+            const res = await updateStudent(student.id, {
+              reportPublished: !student.reportPublished,
+            });
+            if (!res.ok) {
+              notify(res.error ?? 'Falha ao atualizar visibilidade do relatório', 'error');
+              return;
+            }
             notify(
               student.reportPublished
                 ? 'Relatório movido para rascunho privado'

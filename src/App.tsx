@@ -1,5 +1,5 @@
 import React from 'react';
-import { CheckCircle2, Info, X } from 'lucide-react';
+import { AlertCircle, AlertTriangle, CheckCircle2, Info, X } from 'lucide-react';
 import { LoginView } from './components/auth/LoginView';
 import { AdminWorkspace } from './components/admin/AdminWorkspace';
 import { StudentWorkspace } from './components/student/StudentWorkspace';
@@ -12,14 +12,29 @@ function ToastHost() {
   const { toast, dismissToast } = usePortal();
   if (!toast) return null;
 
+  const isError = toast.tone === 'error';
+  const isWarning = toast.tone === 'warning';
+
   return (
     <div
-      role="status"
-      aria-live="polite"
-      className="fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] right-4 sm:right-6 z-[70] max-w-sm w-[calc(100vw-2rem)] sm:w-auto no-print"
+      role={isError ? 'alert' : 'status'}
+      aria-live={isError ? 'assertive' : 'polite'}
+      className="fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] right-4 sm:right-6 z-[70] max-w-md w-[calc(100vw-2rem)] sm:w-auto no-print"
     >
-      <div className="flex items-center gap-3 px-4 py-3 rounded-xl bg-[#0F172A] dark:bg-[#1B2436] text-white border border-white/10 shadow-xl text-xs sm:text-sm">
-        {toast.tone === 'success' ? (
+      <div
+        className={`flex items-center gap-3 px-4 py-3 rounded-xl shadow-xl text-xs sm:text-sm border ${
+          isError
+            ? 'bg-red-600 dark:bg-red-700 text-white border-red-400/40'
+            : isWarning
+              ? 'bg-amber-950 text-amber-50 border-amber-500/40'
+              : 'bg-[#0F172A] dark:bg-[#1B2436] text-white border-white/10'
+        }`}
+      >
+        {isError ? (
+          <AlertCircle className="w-4 h-4 text-white shrink-0" />
+        ) : isWarning ? (
+          <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+        ) : toast.tone === 'success' ? (
           <CheckCircle2 className="w-4 h-4 text-[#22C55E] shrink-0" />
         ) : (
           <Info className="w-4 h-4 text-[#06B6D4] shrink-0" />
@@ -29,7 +44,9 @@ function ToastHost() {
           type="button"
           onClick={dismissToast}
           aria-label="Fechar notificação"
-          className="ml-auto p-1 text-slate-400 hover:text-white cursor-pointer shrink-0"
+          className={`ml-auto p-1 cursor-pointer shrink-0 ${
+            isError ? 'text-red-100 hover:text-white' : 'text-slate-400 hover:text-white'
+          }`}
         >
           <X className="w-3.5 h-3.5" />
         </button>

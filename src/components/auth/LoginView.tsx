@@ -49,7 +49,9 @@ export function LoginView({
     setError(null);
     setLoading(true);
     try {
-      const res = await loginUnified(identifier, password);
+      const trimmed = identifier.trim();
+      const normalized = trimmed.includes('@') ? trimmed.toLowerCase() : trimmed;
+      const res = await loginUnified(normalized, password);
       if (!res.ok) {
         setError(res.error ?? 'Não foi possível validar o acesso.');
       }
