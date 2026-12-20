@@ -64,6 +64,7 @@ export interface RenderedEmail {
 const GOOGLE_TOKEN_URI = 'https://oauth2.googleapis.com/token';
 const OAUTH_SCOPES = 'https://www.googleapis.com/auth/identitytoolkit';
 const DEFAULT_ADMIN_EMAIL = 'feliphenry41@gmail.com';
+const DEFAULT_APP_URL = 'https://plataformaexcelencia.vercel.app';
 const SAFE_PROJECT_ID_REGEX = /^[a-z0-9-]{4,64}$/;
 const BASIC_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const MAX_RECIPIENTS = 100;
@@ -108,7 +109,7 @@ export function escapeHtml(raw: string): string {
 }
 
 export function sanitizePortalUrl(rawUrl?: string, fallbackOrigin?: string): string {
-  const candidates = [rawUrl, fallbackOrigin, 'https://plataformaexcelencia.vercel.app'];
+  const candidates = [rawUrl, fallbackOrigin, DEFAULT_APP_URL];
   for (const candidate of candidates) {
     if (!candidate || typeof candidate !== 'string') continue;
     const trimmed = candidate.trim();
@@ -122,7 +123,7 @@ export function sanitizePortalUrl(rawUrl?: string, fallbackOrigin?: string): str
       // ignora URL inválida e tenta próximo fallback
     }
   }
-  return 'https://plataformaexcelencia.vercel.app';
+  return DEFAULT_APP_URL;
 }
 
 export function normalizeRecipients(payload: SendEmailPayload): string[] {
@@ -286,6 +287,7 @@ function buildEmailLayout(params: {
   const safeHeading = escapeHtml(params.heading);
   const safeCtaLabel = escapeHtml(params.ctaLabel);
   const safeCtaUrl = escapeHtml(params.ctaUrl);
+  const safeLogoUrl = escapeHtml(`${params.ctaUrl}/email-logo.png`);
 
   return `<!DOCTYPE html>
 <html lang="pt-BR">
@@ -305,12 +307,7 @@ function buildEmailLayout(params: {
           <!-- Cabeçalho institucional azul-marinho -->
           <tr>
             <td style="background-color:#090E1A;padding:26px 28px;text-align:center;border-bottom:1px solid #1E293B;">
-              <div style="font-size:19px;font-weight:800;letter-spacing:0.6px;color:#FFFFFF;line-height:1.15;">
-                PLATAFORMA
-              </div>
-              <div style="font-size:18px;font-weight:400;letter-spacing:2.4px;color:#818CF8;line-height:1.2;margin-top:2px;">
-                EXCEL&#202;NCIA
-              </div>
+              <img src="${safeLogoUrl}" alt="Plataforma Excelência" width="210" style="display:block;margin:0 auto;max-width:210px;height:auto;border:0;" />
             </td>
           </tr>
 
@@ -742,15 +739,8 @@ export default async function handler(
       return;
     }
 
-    const vercelFallback = process.env.VERCEL_PROJECT_PRODUCTION_URL
-      ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL.trim()}`
-      : process.env.VERCEL_URL
-        ? `https://${process.env.VERCEL_URL.trim()}`
-        : undefined;
-    const rawOrigin = req.headers.origin;
-    const originHeader = Array.isArray(rawOrigin) ? rawOrigin[0] : rawOrigin;
-    const portalUrl = sanitizePortalUrl(process.env.APP_URL || vercelFallback, originHeader);
-    const rendered = renderEmailTemplate(payload, portalUrl);
+    const appUrl = sanitizePortalUrl(process.env.APP_URL, DEFAULT_APP_URL);
+    const rendered = renderEmailTemplate(payload, appUrl);
 
     const transporter = nodemailer.createTransport({
       service: 'gmail',

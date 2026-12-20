@@ -62,8 +62,8 @@ test('isAuthorizedAdminEmail only accepts official admin email', () => {
   assert.equal(isAuthorizedAdminEmail('', 'feliphenry41@gmail.com'), false);
 });
 
-test('renderEmailTemplate builds all 4 branded templates safely with Plataforma Excelência styling', () => {
-  const portalUrl = 'https://portal.excelencia.edu.br';
+test('renderEmailTemplate builds all 4 branded templates safely with official email-logo.png header', () => {
+  const portalUrl = 'https://plataformaexcelencia.vercel.app';
 
   const welcome = renderEmailTemplate(
     {
@@ -78,7 +78,12 @@ test('renderEmailTemplate builds all 4 branded templates safely with Plataforma 
   );
   assert.ok(welcome.html.includes('#090E1A'));
   assert.ok(welcome.html.includes('#3B49DF'));
-  assert.ok(welcome.html.includes('PLATAFORMA'));
+  assert.ok(
+    welcome.html.includes(
+      '<img src="https://plataformaexcelencia.vercel.app/email-logo.png" alt="Plataforma Excelência" width="210" style="display:block;margin:0 auto;max-width:210px;height:auto;border:0;" />'
+    )
+  );
+  assert.ok(!welcome.html.includes('<svg'));
   assert.ok(welcome.html.includes('PE-2027-0001'));
   assert.ok(welcome.html.includes('Ciclo Letivo 2027'));
   assert.ok(welcome.html.includes('Senha&lt;123&gt;'));
@@ -95,6 +100,7 @@ test('renderEmailTemplate builds all 4 branded templates safely with Plataforma 
     portalUrl
   );
   assert.ok(report.subject.includes('Abril / 2027'));
+  assert.ok(report.html.includes('https://plataformaexcelencia.vercel.app/email-logo.png'));
   assert.ok(report.html.includes('Acessar Portal'));
   assert.ok(report.html.includes('Abril / 2027'));
 
