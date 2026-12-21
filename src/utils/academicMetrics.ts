@@ -218,11 +218,9 @@ export function calculateAttendanceStats(records: AttendanceRecord[]): {
         break;
       case 'Falta Justificada':
         justifiedAbsences++;
-        absenceDates.push(r.classDate);
         break;
       case 'Doença':
         illnessAbsences++;
-        absenceDates.push(r.classDate);
         break;
       case 'Atraso':
         delays++;
@@ -242,7 +240,7 @@ export function calculateAttendanceStats(records: AttendanceRecord[]): {
 
   absenceDates.sort((a, b) => b.localeCompare(a));
   const latestAbsenceDate = absenceDates[0] ?? null;
-  const hasRecentAbsence = unjustifiedAbsences > 0 || justifiedAbsences > 0 || illnessAbsences > 0;
+  const hasRecentAbsence = unjustifiedAbsences > 0;
 
   return {
     totalClasses,

@@ -159,7 +159,7 @@ export function RowActionsMenu({
               maxHeight: `${coords.maxHeight}px`,
               transformOrigin: coords.placement === 'top' ? 'bottom right' : 'top right',
             }}
-            className={`z-50 w-[212px] overflow-y-auto overflow-x-hidden rounded-xl bg-white dark:bg-[#1B2436] border border-slate-200 dark:border-white/[0.12] shadow-xl shadow-slate-900/15 dark:shadow-black/50 py-1.5 menu-pop ${
+            className={`z-[80] w-[224px] overflow-y-auto overflow-x-hidden rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-white/[0.12] shadow-2xl shadow-slate-900/15 dark:shadow-black/60 py-1.5 menu-pop ${
               isEntering
                 ? 'opacity-100 scale-100 translate-y-0 pointer-events-auto'
                 : coords.placement === 'top'

@@ -243,6 +243,10 @@ export interface AttendanceRecord {
   contentTaught: string;
   status: AttendanceStatus;
   observations: string;
+  justification?: string;
+  originType?: 'manual' | 'live_auto' | 'live_adjusted';
+  liveSessionId?: string;
+  liveSessionTitle?: string;
   isPublished: boolean;
 }
 
@@ -433,8 +437,47 @@ export interface PortalState {
   achievements: Achievement[];
   notices: Notice[];
   alerts: PedagogicalAlert[];
+  liveClasses: LiveClassSession[];
+  liveClassAttendances: LiveClassAttendance[];
   settings: PlatformSettings;
   auditLogs: AuditLogEntry[];
+}
+
+export type LiveClassStatus = 'countdown' | 'live' | 'ended' | 'cancelled';
+
+export type LiveClassCountdownMinutes = 0 | 1 | 3 | 5 | 10;
+
+export interface LiveClassSession {
+  id: string;
+  title: string;
+  meetUrl: string;
+  status: LiveClassStatus;
+  countdownMinutes: LiveClassCountdownMinutes;
+  createdAt: string;
+  startsAt: string;
+  startedAt?: string | null;
+  endedAt?: string | null;
+  durationMinutes?: number | null;
+  cancelledAt?: string | null;
+  cancelReason?: string;
+  createdBy: string;
+}
+
+export type LiveClassAttendanceStatus = 'presente' | 'falta' | 'justificada' | 'removida';
+
+export interface LiveClassAttendance {
+  id: string;
+  sessionId: string;
+  sessionTitle: string;
+  studentId: string;
+  studentDocId: string;
+  studentName: string;
+  joinedAt: string;
+  status: LiveClassAttendanceStatus;
+  justification?: string;
+  observations?: string;
+  updatedBy?: 'professor' | 'sistema';
+  updatedAt?: string;
 }
 
 export type AdminModuleId =
@@ -442,6 +485,7 @@ export type AdminModuleId =
   | 'students'
   | 'individual_reports'
   | 'subjects'
+  | 'live_classes'
   | 'assessments'
   | 'essays'
   | 'questions'
@@ -465,6 +509,7 @@ export type AdminModuleId =
 
 export type StudentModuleId =
   | 's_dashboard'
+  | 's_live_classes'
   | 's_report'
   | 's_performance'
   | 's_subjects'
@@ -538,4 +583,5 @@ export interface StudentQuestionRecord {
   answeredAt: string | null;
   createdAt: string;
 }
+
 

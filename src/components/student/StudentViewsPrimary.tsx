@@ -30,6 +30,11 @@ import {
   calculateProductivityIndex,
   calculateSubjectPerformance,
 } from '../../utils/academicMetrics';
+import {
+  LIVE_CLASS_SUBJECT_ID,
+  formatIsoDateToBr,
+  mergeAttendanceWithLiveClasses,
+} from '../../utils/liveClassUtils';
 import { MASTERY_CELL_CLASSES } from '../admin/MasteryDifficultyProductivityModule';
 import {
   EmptyChartState,
@@ -78,7 +83,12 @@ export function StudentDashboardView({
   const essays = state.essays
     .filter((e) => e.studentId === student.id && e.isPublished && matchMonth(e.sentAt))
     .sort((a, b) => a.sentAt.localeCompare(b.sentAt));
-  const attendanceAll = state.attendance.filter((a) => a.studentId === student.id && a.isPublished);
+  const attendanceAll = mergeAttendanceWithLiveClasses(
+    state.attendance.filter((a) => a.studentId === student.id && a.isPublished),
+    state.liveClasses,
+    state.liveClassAttendances,
+    [student]
+  );
   const attendance = attendanceAll.filter((a) => matchMonth(a.classDate));
   const questions = state.questions.filter(
     (q) => q.studentId === student.id && q.isPublished && matchMonth(q.logDate)
@@ -90,7 +100,6 @@ export function StudentDashboardView({
 
   const acad = calculateAcademicAverage(assess, essays, state.settings);
   const att = calculateAttendanceStats(attendance);
-  const attGlobal = calculateAttendanceStats(attendanceAll);
   const totalQuestionsMonth = questions.reduce((sum, q) => sum + q.totalQuestions, 0);
   const totalCorrectMonth = questions.reduce((sum, q) => sum + q.correctAnswers, 0);
   const questionsAccPct =
@@ -164,26 +173,26 @@ export function StudentDashboardView({
         </div>
       </section>
 
-      {/* 1 faixa de alerta discreta e clara se houver falta recente */}
-      {attGlobal.hasRecentAbsence && (
+      {/* Aviso discreto exibido apenas quando houver falta sem justificativa no período */}
+      {att.unjustifiedAbsences > 0 && (
         <section
           role="alert"
-          className="rounded-2xl border border-red-200/80 dark:border-red-900/50 bg-red-50/75 dark:bg-red-950/25 px-4 sm:px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          className="rounded-2xl border border-amber-200/80 dark:border-amber-800/45 bg-amber-50/75 dark:bg-amber-950/25 px-4 sm:px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
         >
           <div className="flex items-start sm:items-center gap-3 min-w-0">
-            <AlertTriangle className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0 mt-0.5 sm:mt-0" />
-            <p className="text-xs sm:text-sm text-red-900 dark:text-red-200 leading-snug">
-              <strong>Atenção à frequência:</strong> constam {attGlobal.unjustifiedAbsences} falta(s)
-              não justificada(s) (mais recente em {attGlobal.latestAbsenceDate}). Confira o conteúdo
-              para reposição.
+            <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5 sm:mt-0" />
+            <p className="text-xs sm:text-sm text-amber-950 dark:text-amber-100 leading-snug">
+              {att.unjustifiedAbsences === 1
+                ? `Você tem 1 falta sem justificativa (em ${formatIsoDateToBr(att.latestAbsenceDate)}). Confira na sua frequência para acompanhar o conteúdo.`
+                : `Você tem ${att.unjustifiedAbsences} faltas sem justificativa (última em ${formatIsoDateToBr(att.latestAbsenceDate)}). Confira na sua frequência para acompanhar o conteúdo.`}
             </p>
           </div>
           <button
             type="button"
             onClick={() => onNavigate('s_attendance')}
-            className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer color-transition"
+            className="min-h-[40px] px-4 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 border border-amber-300/80 dark:border-amber-500/30 text-amber-900 dark:text-amber-200 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer color-transition self-start sm:self-auto"
           >
-            Minha Frequência
+            Ver frequência
           </button>
         </section>
       )}
@@ -1139,9 +1148,12 @@ export function StudentQuestionsView({ student }: { student: Student }) {
 export function StudentAttendanceView({ student }: { student: Student }) {
   const { state } = usePortal();
   const chartAnim = useChartAnimationProps();
-  const rows = state.attendance
-    .filter((a) => a.studentId === student.id && a.isPublished)
-    .sort((a, b) => b.classDate.localeCompare(a.classDate));
+  const rows = mergeAttendanceWithLiveClasses(
+    state.attendance.filter((a) => a.studentId === student.id && a.isPublished),
+    state.liveClasses,
+    state.liveClassAttendances,
+    [student]
+  ).sort((a, b) => b.classDate.localeCompare(a.classDate));
   const stats = calculateAttendanceStats(rows);
 
   const chartData = [
@@ -1159,12 +1171,13 @@ export function StudentAttendanceView({ student }: { student: Student }) {
       {stats.unjustifiedAbsences > 0 && (
         <div
           role="alert"
-          className="p-4 rounded-2xl bg-red-50 dark:bg-red-950/35 border border-red-200 dark:border-red-900/60 flex items-center gap-3 text-xs text-red-800 dark:text-red-300"
+          className="p-4 rounded-2xl bg-amber-50/75 dark:bg-amber-950/25 border border-amber-200/80 dark:border-amber-800/45 flex items-center gap-3 text-xs sm:text-sm text-amber-950 dark:text-amber-100"
         >
-          <AlertTriangle className="w-5 h-5 shrink-0" />
+          <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
           <span>
-            Você possui {stats.unjustifiedAbsences} falta(s) não justificada(s) e{' '}
-            {stats.justifiedAbsences + stats.illnessAbsences} falta(s) justificada(s)/doença.
+            {stats.unjustifiedAbsences === 1
+              ? `Você tem 1 falta sem justificativa (em ${formatIsoDateToBr(stats.latestAbsenceDate)}).`
+              : `Você tem ${stats.unjustifiedAbsences} faltas sem justificativa (última em ${formatIsoDateToBr(stats.latestAbsenceDate)}).`}
           </span>
         </div>
       )}
@@ -1204,7 +1217,10 @@ export function StudentAttendanceView({ student }: { student: Student }) {
           ) : (
             <div className="divide-y divide-slate-100 dark:divide-white/[0.06]">
               {rows.map((a) => {
-                const sub = state.subjects.find((s) => s.id === a.subjectId);
+                const isLiveAuto = a.subjectId === LIVE_CLASS_SUBJECT_ID;
+                const sub = isLiveAuto
+                  ? null
+                  : state.subjects.find((s) => s.id === a.subjectId);
                 return (
                   <div
                     key={a.id}
@@ -1212,15 +1228,20 @@ export function StudentAttendanceView({ student }: { student: Student }) {
                   >
                     <div className="min-w-0 flex-1 sm:col-span-9 sm:grid sm:grid-cols-9 sm:items-center sm:gap-3">
                       <div className="sm:col-span-4 font-mono text-xs text-slate-500 dark:text-[#94A3B8] tabular-nums">
-                        {a.classDate} · {a.classTime}
+                        {formatIsoDateToBr(a.classDate)} · {a.classTime}
                       </div>
-                      <div className="sm:col-span-5 min-w-0">
+                      <div className="sm:col-span-5 min-w-0 space-y-0.5">
                         <div className="text-sm font-semibold text-[#0F172A] dark:text-[#F8FAFC] truncate">
-                          {sub?.name}
+                          {isLiveAuto ? 'Aula ao Vivo' : sub?.name}
                         </div>
                         <div className="text-xs text-slate-500 dark:text-[#94A3B8] truncate">
                           {a.contentTaught}
                         </div>
+                        {a.status === 'Falta Justificada' && a.justification && (
+                          <div className="text-[11px] text-amber-700 dark:text-amber-300">
+                            Justificativa: {a.justification}
+                          </div>
+                        )}
                       </div>
                     </div>
                     <div className="sm:col-span-3 text-right text-xs font-bold shrink-0">

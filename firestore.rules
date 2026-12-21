@@ -303,9 +303,48 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(recordId);
     }
 
+    // ------------------------------------------------------------------------
+    // Aulas ao Vivo (Google Meet) — somente Prof. Felipe Henry gerencia sessões
+    // ------------------------------------------------------------------------
+    match /live_classes/{sessionId} {
+      allow read: if isSignedIn();
+      allow create, update: if isAdmin()
+        && isValidId(sessionId)
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.title.size() <= 160
+        && request.resource.data.meetUrl is string
+        && request.resource.data.meetUrl.matches('^https://.*')
+        && request.resource.data.status in ['countdown', 'live', 'ended', 'cancelled'];
+      allow delete: if isAdmin() && isValidId(sessionId);
+    }
+
+    // Presença automática em Aulas ao Vivo — ID determinístico {sessionId}_{studentUid}
+    match /live_class_attendances/{attendanceId} {
+      allow read: if isAdmin()
+        || (isSignedIn() && resource.data.studentId == request.auth.uid);
+
+      allow create, update: if isValidId(attendanceId)
+        && request.resource.data.sessionId is string
+        && isValidId(request.resource.data.sessionId)
+        && request.resource.data.studentId is string
+        && isValidId(request.resource.data.studentId)
+        && (
+          (isAdmin()
+            && request.resource.data.status in ['presente', 'falta', 'justificada', 'removida'])
+          || (isSignedIn()
+              && request.resource.data.status == 'presente'
+              && request.resource.data.studentId == request.auth.uid
+              && attendanceId == request.resource.data.sessionId + '_' + request.auth.uid)
+        );
+
+      allow delete: if isAdmin() && isValidId(attendanceId);
+    }
+
     // Bloqueio padrão para qualquer outro caminho não mapeado
     match /{document=**} {
       allow read, write: if false;
     }
   }
 }
+

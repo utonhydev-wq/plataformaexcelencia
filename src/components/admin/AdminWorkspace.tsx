@@ -28,15 +28,20 @@ import {
   Target,
   TrendingUp,
   Users,
+  Video,
   X,
 } from 'lucide-react';
 import { usePortal } from '../../services/dataStore';
 import type { AdminModuleId } from '../../types/academic';
+import { getActiveLiveClass } from '../../utils/liveClassUtils';
 import { useAnimatedPresence } from '../../utils/motionConfig';
 import { CustomSelect } from '../CustomSelect';
 import { BrandLogo } from '../common/BrandMark';
 import { PwaInstallButton } from '../common/PwaInstall';
 import { ThemeToggleButton } from '../common/ThemeToggle';
+import { LiveClassBanner } from '../live/LiveClassBanner';
+import { LiveClassesModule } from '../live/LiveClassesModule';
+import { StartLiveClassModal } from '../live/LiveClassModals';
 import { AdminOverviewModule } from './AdminOverviewModule';
 import { IndividualReportsModule, StudentsModule } from './StudentsModule';
 import { AssessmentsModule, CurriculumModule } from './CurriculumAssessmentsModule';
@@ -91,6 +96,7 @@ const ADMIN_NAV_GROUPS: NavGroup[] = [
     id: 'academico',
     label: 'Acadêmico',
     items: [
+      { id: 'live_classes', label: 'Aulas', icon: Video },
       { id: 'subjects', label: 'Disciplinas e conteúdos', icon: BookOpen },
       { id: 'assessments', label: 'Avaliações e notas', icon: ClipboardCheck },
       { id: 'essays', label: 'Redações (ENEM)', icon: FileText },
@@ -142,6 +148,7 @@ export function AdminWorkspace({
   const [activeModule, setActiveModule] = useState<AdminModuleId>('overview');
   const [selectedStudentId, setSelectedStudentId] = useState<string>('all');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [startLiveModalOpen, setStartLiveModalOpen] = useState(false);
   const mobileDrawer = useAnimatedPresence(mobileMenuOpen, 150);
   // Apenas o grupo ativo fica aberto por padrão
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
@@ -150,6 +157,7 @@ export function AdminWorkspace({
 
   const activeNavMeta = ADMIN_NAV_GROUPS.flatMap((g) => g.items).find((i) => i.id === activeModule);
   const openAlertsCount = allAlerts.filter((a) => a.status === 'Pendente').length;
+  const hasActiveLiveClass = Boolean(getActiveLiveClass(state.liveClasses ?? []));
 
   const toggleGroup = (id: string) =>
     setOpenGroups((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -218,6 +226,14 @@ export function AdminWorkspace({
                         >
                           {openAlertsCount}
                         </span>
+                      )}
+                      {item.id === 'live_classes' && hasActiveLiveClass && (
+                        <span
+                          className={`w-2 h-2 rounded-full animate-pulse shrink-0 ${
+                            isActive ? 'bg-white' : 'bg-emerald-500'
+                          }`}
+                          aria-hidden="true"
+                        />
                       )}
                     </button>
                   );
@@ -348,6 +364,7 @@ export function AdminWorkspace({
         </header>
 
         <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-5 lg:px-6 xl:px-8 py-5 xl:py-6 min-w-0 pb-[max(2rem,env(safe-area-inset-bottom))] print:max-w-none print:p-0 print:m-0">
+          <LiveClassBanner mode="admin" />
           <div key={activeModule} className="view-enter min-w-0">
           {activeModule === 'overview' && (
             <AdminOverviewModule
@@ -355,6 +372,7 @@ export function AdminWorkspace({
               onSelectStudent={setSelectedStudentId}
               onNavigate={handleSelectModule}
               onPreviewStudent={(sid) => setPreviewAsStudent(sid)}
+              onOpenStartLiveClass={() => setStartLiveModalOpen(true)}
             />
           )}
           {activeModule === 'students' && (
@@ -364,6 +382,12 @@ export function AdminWorkspace({
             <IndividualReportsModule
               selectedStudentId={selectedStudentId}
               onSelectStudent={setSelectedStudentId}
+            />
+          )}
+          {activeModule === 'live_classes' && (
+            <LiveClassesModule
+              mode="admin"
+              onOpenStartModal={() => setStartLiveModalOpen(true)}
             />
           )}
           {activeModule === 'subjects' && <CurriculumModule />}
@@ -406,6 +430,10 @@ export function AdminWorkspace({
           </div>
         </main>
       </div>
+      <StartLiveClassModal
+        open={startLiveModalOpen}
+        onClose={() => setStartLiveModalOpen(false)}
+      />
     </div>
   );
 }

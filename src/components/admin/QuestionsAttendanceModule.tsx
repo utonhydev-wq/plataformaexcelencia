@@ -15,13 +15,28 @@ import {
   BarChart3,
   BookOpenCheck,
   Database,
+  FileCheck,
+  Loader2,
+  Pencil,
   Plus,
   Sparkles,
   Trash2,
+  X,
 } from 'lucide-react';
 import { usePortal } from '../../services/dataStore';
-import type { AttendanceStatus, QuestionLog } from '../../types/academic';
+import type {
+  AttendanceRecord,
+  AttendanceStatus,
+  LiveClassAttendanceStatus,
+  QuestionLog,
+} from '../../types/academic';
 import { calculateAttendanceStats } from '../../utils/academicMetrics';
+import {
+  LIVE_CLASS_SUBJECT_ID,
+  formatIsoDateToBr,
+  mergeAttendanceWithLiveClasses,
+} from '../../utils/liveClassUtils';
+import { FastOpaqueModal } from '../live/LiveClassModals';
 import {
   EmptyChartState,
   PORTAL_TOOLTIP_PROPS,
@@ -538,13 +553,40 @@ export function QuestionsModule({ selectedStudentId }: { selectedStudentId: stri
   );
 }
 
+const JUSTIFICATION_REASON_OPTIONS = [
+  { value: 'Doença', label: 'Doença' },
+  { value: 'Problema de conexão', label: 'Problema de conexão' },
+  { value: 'Compromisso familiar', label: 'Compromisso familiar' },
+  { value: 'Outro', label: 'Outro' },
+];
+
+const ATTENDANCE_STATUS_EDIT_OPTIONS: { value: AttendanceStatus; label: string }[] = [
+  { value: 'Presença', label: 'Presença' },
+  { value: 'Falta', label: 'Falta' },
+  { value: 'Falta Justificada', label: 'Falta Justificada' },
+];
+
 export function AttendanceModule({ selectedStudentId }: { selectedStudentId: string }) {
-  const { state, addAttendance, deleteAttendance, notify } = usePortal();
+  const {
+    state,
+    addAttendance,
+    updateAttendance,
+    deleteAttendance,
+    overrideLiveClassAttendance,
+    notify,
+  } = usePortal();
   const chartAnim = useChartAnimationProps();
   const defaultSt =
     selectedStudentId !== 'all' ? selectedStudentId : state.students[0]?.id ?? '';
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const [editingRecord, setEditingRecord] = useState<AttendanceRecord | null>(null);
+  const [editStatus, setEditStatus] = useState<AttendanceStatus>('Presença');
+  const [editJustification, setEditJustification] = useState<string>('Problema de conexão');
+  const [editObservations, setEditObservations] = useState<string>('');
+  const [focusJustificationOnOpen, setFocusJustificationOnOpen] = useState<boolean>(false);
+  const [savingEdit, setSavingEdit] = useState<boolean>(false);
+  const [editError, setEditError] = useState<string>('');
   const [studentId, setStudentId] = useState(defaultSt);
   const [subjectId, setSubjectId] = useState(state.subjects[0]?.id ?? '');
   const [classDate, setClassDate] = useState(new Date().toISOString().slice(0, 10));
@@ -552,6 +594,109 @@ export function AttendanceModule({ selectedStudentId }: { selectedStudentId: str
   const [status, setStatus] = useState<AttendanceStatus>('Presença');
   const [contentTaught, setContentTaught] = useState('');
   const [observations, setObservations] = useState('');
+
+  const openEditModal = (rec: AttendanceRecord, mode: 'edit' | 'justify') => {
+    setEditingRecord(rec);
+    setEditError('');
+    setFocusJustificationOnOpen(mode === 'justify');
+    if (mode === 'justify') {
+      setEditStatus('Falta Justificada');
+      setEditJustification(rec.justification || 'Problema de conexão');
+    } else {
+      setEditStatus(
+        rec.status === 'Presença' || rec.status === 'Falta' || rec.status === 'Falta Justificada'
+          ? rec.status
+          : 'Falta Justificada'
+      );
+      setEditJustification(rec.justification || 'Doença');
+    }
+    setEditObservations(
+      rec.originType === 'live_auto' && rec.observations.startsWith('Sem registro')
+        ? ''
+        : rec.originType === 'live_auto' && rec.observations.startsWith('Presença automática')
+          ? ''
+          : rec.observations || ''
+    );
+  };
+
+  const handleSaveEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingRecord || savingEdit) return;
+    setSavingEdit(true);
+    setEditError('');
+    try {
+      const isLive = editingRecord.subjectId === LIVE_CLASS_SUBJECT_ID;
+      const reason = editStatus === 'Falta Justificada' ? editJustification : undefined;
+      if (isLive) {
+        const studentObj = state.students.find((s) => s.id === editingRecord.studentId);
+        if (!studentObj || !editingRecord.liveSessionId) {
+          setEditError('Não foi possível identificar o aluno ou a aula ao vivo.');
+          return;
+        }
+        const mappedLiveStatus: LiveClassAttendanceStatus =
+          editStatus === 'Presença'
+            ? 'presente'
+            : editStatus === 'Falta Justificada'
+              ? 'justificada'
+              : 'falta';
+        const res = await overrideLiveClassAttendance({
+          sessionId: editingRecord.liveSessionId,
+          sessionTitle:
+            editingRecord.liveSessionTitle ||
+            editingRecord.contentTaught.replace(/^Aula ao Vivo:\s*/i, ''),
+          student: studentObj,
+          status: mappedLiveStatus,
+          justification: reason,
+          observations: editObservations,
+        });
+        if (!res.ok) {
+          setEditError(res.error || 'Não foi possível salvar a alteração.');
+          return;
+        }
+      } else {
+        const res = await updateAttendance(editingRecord.id, {
+          status: editStatus,
+          justification: reason,
+          observations: editObservations,
+        });
+        if (!res.ok) {
+          setEditError(res.error || 'Não foi possível salvar a alteração.');
+          return;
+        }
+      }
+
+      notify(
+        editStatus === 'Falta Justificada'
+          ? 'Falta justificada com sucesso.'
+          : 'Registro de frequência atualizado.'
+      );
+      setEditingRecord(null);
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const handleDeleteRow = async (rec: AttendanceRecord) => {
+    if (rec.subjectId === LIVE_CLASS_SUBJECT_ID) {
+      const studentObj = state.students.find((s) => s.id === rec.studentId);
+      if (!studentObj || !rec.liveSessionId) return;
+      const res = await overrideLiveClassAttendance({
+        sessionId: rec.liveSessionId,
+        sessionTitle:
+          rec.liveSessionTitle || rec.contentTaught.replace(/^Aula ao Vivo:\s*/i, ''),
+        student: studentObj,
+        status: 'removida',
+      });
+      if (!res.ok) {
+        notify(res.error || 'Não foi possível excluir o registro.', 'error');
+        return;
+      }
+      notify('Registro de aula ao vivo removido.');
+      return;
+    }
+    deleteAttendance(rec.id);
+    notify('Registro de frequência removido.');
+  };
 
   const handleAdd = (e: React.FormEvent) => {
     e.preventDefault();
@@ -577,7 +722,14 @@ export function AttendanceModule({ selectedStudentId }: { selectedStudentId: str
     setDrawerOpen(false);
   };
 
-  const rows = state.attendance
+  const allAttendance = mergeAttendanceWithLiveClasses(
+    state.attendance,
+    state.liveClasses,
+    state.liveClassAttendances,
+    state.students
+  );
+
+  const rows = allAttendance
     .filter((a) => selectedStudentId === 'all' || a.studentId === selectedStudentId)
     .sort((a, b) => b.classDate.localeCompare(a.classDate));
 
@@ -649,11 +801,13 @@ export function AttendanceModule({ selectedStudentId }: { selectedStudentId: str
       </div>
 
       {stats.unjustifiedAbsences > 0 && (
-        <div className="p-3.5 rounded-2xl bg-red-50/80 dark:bg-red-950/30 border border-red-200/80 dark:border-red-900/50 flex items-center gap-3 text-xs text-red-800 dark:text-red-300">
-          <AlertTriangle className="w-4 h-4 shrink-0" />
+        <div className="p-3.5 rounded-2xl bg-amber-50/75 dark:bg-amber-950/25 border border-amber-200/80 dark:border-amber-800/45 flex items-center gap-3 text-xs text-amber-900 dark:text-amber-200">
+          <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
           <span>
-            Alerta automático ativo no painel do estudante: {stats.unjustifiedAbsences} falta(s) não
-            justificada(s) (última em {stats.latestAbsenceDate}).
+            Aviso ativo no painel do estudante:{' '}
+            {stats.unjustifiedAbsences === 1
+              ? `1 falta sem justificativa (em ${formatIsoDateToBr(stats.latestAbsenceDate)}).`
+              : `${stats.unjustifiedAbsences} faltas sem justificativa (última em ${formatIsoDateToBr(stats.latestAbsenceDate)}).`}
           </span>
         </div>
       )}
@@ -716,24 +870,75 @@ export function AttendanceModule({ selectedStudentId }: { selectedStudentId: str
               <div className="divide-y divide-slate-100 dark:divide-white/[0.06]">
                 {rows.map((a) => {
                   const st = state.students.find((s) => s.id === a.studentId);
-                  const sub = state.subjects.find((s) => s.id === a.subjectId);
+                  const isLiveAuto = a.subjectId === LIVE_CLASS_SUBJECT_ID;
+                  const isLiveAdjusted = isLiveAuto && a.originType === 'live_adjusted';
+                  const sub = isLiveAuto
+                    ? null
+                    : state.subjects.find((s) => s.id === a.subjectId);
                   const cleanName = (st?.fullName ?? '—').replace(' (Demo)', '');
+                  const menuItems = [
+                    {
+                      id: 'edit',
+                      label: 'Alterar situação',
+                      icon: <Pencil className="w-4 h-4" />,
+                      onClick: () => openEditModal(a, 'edit'),
+                    },
+                    ...(a.status === 'Falta'
+                      ? [
+                          {
+                            id: 'justify',
+                            label: 'Justificar falta',
+                            icon: <FileCheck className="w-4 h-4" />,
+                            tone: 'accent' as const,
+                            onClick: () => openEditModal(a, 'justify'),
+                          },
+                        ]
+                      : []),
+                    {
+                      id: 'delete',
+                      label: 'Excluir registro',
+                      icon: <Trash2 className="w-4 h-4" />,
+                      tone: 'danger' as const,
+                      dividerBefore: true,
+                      onClick: () => {
+                        void handleDeleteRow(a);
+                      },
+                    },
+                  ];
                   return (
                     <div
                       key={a.id}
                       className="px-3.5 sm:px-5 py-3.5 flex items-center justify-between gap-3 sm:gap-4 w-full hover:bg-slate-50/60 dark:hover:bg-[#1B2436]/40 color-transition last:rounded-b-2xl"
                     >
-                      <div className="flex-1 min-w-0 space-y-0.5">
+                      <div className="flex-1 min-w-0 space-y-1">
                         <div className="text-sm font-semibold text-[#0F172A] dark:text-[#F8FAFC] truncate">
-                          {cleanName} · {sub?.name ?? 'Aula'}
+                          {cleanName} · {isLiveAuto ? 'Aula ao Vivo' : (sub?.name ?? 'Aula')}
                         </div>
                         <div className="text-xs text-slate-500 dark:text-[#94A3B8] truncate">
                           {a.contentTaught}
                         </div>
-                        <div className="flex items-center gap-2 text-[11px] font-mono text-slate-500 dark:text-[#94A3B8]">
+                        <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono text-slate-500 dark:text-[#94A3B8]">
                           <span>
-                            {a.classDate} · {a.classTime}
+                            {formatIsoDateToBr(a.classDate)} · {a.classTime}
                           </span>
+                          {isLiveAdjusted ? (
+                            <span className="font-sans text-[10px] font-semibold px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/25">
+                              Ajustado pelo professor
+                            </span>
+                          ) : isLiveAuto && a.status === 'Presença' ? (
+                            <span className="font-sans text-[10px] font-semibold px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25">
+                              Presença automática
+                            </span>
+                          ) : isLiveAuto && a.status === 'Falta' ? (
+                            <span className="font-sans text-[10px] font-semibold px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-700 dark:text-rose-400 border border-rose-500/20">
+                              Falta automática
+                            </span>
+                          ) : null}
+                          {a.status === 'Falta Justificada' && a.justification && (
+                            <span className="font-sans text-[10px] font-medium px-2 py-0.5 rounded-md bg-slate-100 dark:bg-white/[0.06] text-slate-600 dark:text-slate-300">
+                              {a.justification}
+                            </span>
+                          )}
                         </div>
                       </div>
 
@@ -754,18 +959,7 @@ export function AttendanceModule({ selectedStudentId }: { selectedStudentId: str
                           isOpen={openMenuId === a.id}
                           onToggle={() => setOpenMenuId((prev) => (prev === a.id ? null : a.id))}
                           onClose={() => setOpenMenuId(null)}
-                          items={[
-                            {
-                              id: 'delete',
-                              label: 'Excluir registro',
-                              icon: <Trash2 className="w-4 h-4" />,
-                              tone: 'danger',
-                              onClick: () => {
-                                deleteAttendance(a.id);
-                                notify('Registro de frequência removido');
-                              },
-                            },
-                          ]}
+                          items={menuItems}
                         />
                       </div>
                     </div>
@@ -907,6 +1101,131 @@ export function AttendanceModule({ selectedStudentId }: { selectedStudentId: str
           </div>
         </form>
       </SlideOverDrawer>
+
+      {/* Modal rápido e opaco: Alterar situação / Justificar falta */}
+      <FastOpaqueModal
+        open={Boolean(editingRecord)}
+        onClose={() => setEditingRecord(null)}
+        ariaLabel="Alterar situação de frequência"
+        maxWidthClass="max-w-md"
+      >
+        <div className="px-4 sm:px-6 py-4 border-b border-slate-200 dark:border-white/[0.08] flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h3 className="text-base font-bold text-[#0F172A] dark:text-[#F8FAFC] truncate">
+              {focusJustificationOnOpen ? 'Justificar Falta' : 'Alterar Situação'}
+            </h3>
+            {editingRecord && (
+              <p className="text-xs text-slate-500 dark:text-[#94A3B8] truncate mt-0.5">
+                {state.students.find((s) => s.id === editingRecord.studentId)?.fullName.replace(' (Demo)', '') ?? 'Aluno'} ·{' '}
+                {formatIsoDateToBr(editingRecord.classDate)}
+              </p>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => setEditingRecord(null)}
+            aria-label="Fechar modal"
+            className="min-h-[44px] min-w-[44px] -mr-2 inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-[#94A3B8] hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#1B2436] cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <form id="edit-attendance-form" onSubmit={handleSaveEdit} className="px-4 sm:px-6 py-5 space-y-4">
+          {editError && (
+            <div
+              role="alert"
+              className="p-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 text-xs text-red-700 dark:text-red-300"
+            >
+              {editError}
+            </div>
+          )}
+
+          {editingRecord && (
+            <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#0D1322] border border-slate-200/80 dark:border-white/[0.06] text-xs text-slate-600 dark:text-slate-300">
+              {editingRecord.contentTaught}
+            </div>
+          )}
+
+          <div>
+            <label
+              htmlFor="edit-att-status"
+              className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5"
+            >
+              Situação
+            </label>
+            <CustomSelect
+              id="edit-att-status"
+              value={editStatus}
+              onChange={(val) => setEditStatus(val as AttendanceStatus)}
+              options={ATTENDANCE_STATUS_EDIT_OPTIONS}
+              className="w-full"
+            />
+          </div>
+
+          {editStatus === 'Falta Justificada' && (
+            <div>
+              <label
+                htmlFor="edit-att-reason"
+                className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5"
+              >
+                Motivo da justificativa
+              </label>
+              <CustomSelect
+                id="edit-att-reason"
+                value={editJustification}
+                onChange={setEditJustification}
+                options={JUSTIFICATION_REASON_OPTIONS}
+                className="w-full"
+              />
+            </div>
+          )}
+
+          <div>
+            <label
+              htmlFor="edit-att-obs"
+              className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5"
+            >
+              Observação (opcional)
+            </label>
+            <textarea
+              id="edit-att-obs"
+              rows={3}
+              maxLength={280}
+              value={editObservations}
+              onChange={(e) => setEditObservations(e.target.value)}
+              placeholder="Ex.: Aluno apresentou atestado ou avisou instabilidade na internet"
+              className="w-full min-h-[84px] px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#1B2436] text-base sm:text-sm text-[#0F172A] dark:text-[#F8FAFC] placeholder:text-slate-400 dark:placeholder:text-slate-500 resize-none"
+            />
+          </div>
+        </form>
+
+        <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-t border-slate-200 dark:border-white/[0.08] bg-slate-50 dark:bg-[#0D1322] pb-[max(1rem,env(safe-area-inset-bottom))] flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5">
+          <button
+            type="button"
+            onClick={() => setEditingRecord(null)}
+            disabled={savingEdit}
+            className="min-h-[44px] px-4 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#1B2436] text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#243047] cursor-pointer"
+          >
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            form="edit-attendance-form"
+            disabled={savingEdit}
+            className="min-h-[44px] px-5 rounded-xl bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
+          >
+            {savingEdit ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>Salvando...</span>
+              </>
+            ) : (
+              <span>Salvar Alteração</span>
+            )}
+          </button>
+        </div>
+      </FastOpaqueModal>
     </div>
   );
 }

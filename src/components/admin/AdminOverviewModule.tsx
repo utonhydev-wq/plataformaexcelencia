@@ -20,8 +20,10 @@ import {
   generateStudentPassword,
 } from '../../utils/academicMetrics';
 import { computeStaggerDelayMs } from '../../utils/motionConfig';
+import { mergeAttendanceWithLiveClasses } from '../../utils/liveClassUtils';
 import { semanticPerformanceTextClass } from '../common/ChartPrimitives';
 import { AdminOverviewSkeleton } from '../common/DashboardSkeletons';
+import { GoogleMeetIcon } from '../common/GoogleMeetIcon';
 import { RowActionsMenu } from '../common/RowActionsMenu';
 import { CustomSelect } from '../CustomSelect';
 import { SlideOverDrawer } from '../common/SlideOverDrawer';
@@ -41,11 +43,13 @@ export function AdminOverviewModule({
   onSelectStudent,
   onNavigate,
   onPreviewStudent,
+  onOpenStartLiveClass,
 }: {
   selectedStudentId: string;
   onSelectStudent: (id: string) => void;
   onNavigate: (mod: AdminModuleId) => void;
   onPreviewStudent?: (studentId: string) => void;
+  onOpenStartLiveClass?: () => void;
 }) {
   const { state, isLoadingData, allAlerts, addStudent, updateStudent, addAttendance, notify } = usePortal();
   const [search, setSearch] = useState('');
@@ -263,14 +267,26 @@ export function AdminOverviewModule({
     setAttObs('');
   };
 
+  // Frequência unificada (diário manual + presenças automáticas de aulas ao vivo, excluindo canceladas)
+  const mergedAttendance = useMemo(
+    () =>
+      mergeAttendanceWithLiveClasses(
+        state.attendance,
+        state.liveClasses,
+        state.liveClassAttendances,
+        state.students
+      ),
+    [state.attendance, state.liveClasses, state.liveClassAttendances, state.students]
+  );
+
   // KPIs enxutos da turma (4 cards)
   const kpis = useMemo(() => {
     const activeStudents = state.students.filter((s) => s.status === 'active').length;
     const acad = calculateAcademicAverage(state.assessments, state.essays, state.settings);
-    const att = calculateAttendanceStats(state.attendance);
+    const att = calculateAttendanceStats(mergedAttendance);
     const pendingAlerts = allAlerts.filter((a) => a.status === 'Pendente');
     return { activeStudents, acad, att, pendingAlerts };
-  }, [state, allAlerts]);
+  }, [state, mergedAttendance, allAlerts]);
 
   // Dados por aluno para a tabela limpa
   const studentRows = useMemo(() => {
@@ -286,7 +302,7 @@ export function AdminOverviewModule({
       .map((st) => {
         const stAssess = state.assessments.filter((a) => a.studentId === st.id);
         const stEssays = state.essays.filter((e) => e.studentId === st.id);
-        const stAtt = state.attendance.filter((a) => a.studentId === st.id);
+        const stAtt = mergedAttendance.filter((a) => a.studentId === st.id);
         const acad = calculateAcademicAverage(stAssess, stEssays, state.settings);
         const att = calculateAttendanceStats(stAtt);
         return {
@@ -297,7 +313,7 @@ export function AdminOverviewModule({
           attendanceRate: att.attendanceRatePct,
         };
       });
-  }, [state, search]);
+  }, [state, mergedAttendance, search]);
 
   const recentAlerts = useMemo(
     () =>
@@ -336,14 +352,26 @@ export function AdminOverviewModule({
               className="w-full min-h-[44px] pl-10 pr-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#111827] text-base sm:text-sm text-[#0F172A] dark:text-[#F8FAFC] placeholder:text-slate-400 color-transition"
             />
           </div>
-          <button
-            type="button"
-            onClick={openNewStudentDrawer}
-            className="min-h-[44px] px-4 py-2 rounded-xl bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 ui-interactive cursor-pointer whitespace-nowrap shadow-xs"
-          >
-            <Plus className="w-4 h-4" />
-            Novo Aluno
-          </button>
+          <div className="flex items-center gap-2.5">
+            {onOpenStartLiveClass && (
+              <button
+                type="button"
+                onClick={onOpenStartLiveClass}
+                className="flex-1 sm:flex-initial min-h-[44px] px-4 py-2 rounded-xl bg-white dark:bg-[#111827] hover:bg-slate-50 dark:hover:bg-[#1B2436] border border-slate-200 dark:border-white/[0.12] text-[#0F172A] dark:text-[#F8FAFC] text-sm font-semibold inline-flex items-center justify-center gap-2 ui-interactive cursor-pointer whitespace-nowrap shadow-xs"
+              >
+                <GoogleMeetIcon className="w-[18px] h-[18px] shrink-0" />
+                <span>Aula ao Vivo</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={openNewStudentDrawer}
+              className="flex-1 sm:flex-initial min-h-[44px] px-4 py-2 rounded-xl bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 ui-interactive cursor-pointer whitespace-nowrap shadow-xs"
+            >
+              <Plus className="w-4 h-4" />
+              Novo Aluno
+            </button>
+          </div>
         </div>
       </section>
 

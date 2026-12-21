@@ -7,6 +7,10 @@ import {
   calculateProductivityIndex,
   calculateSubjectPerformance,
 } from '../../utils/academicMetrics';
+import {
+  getStudentLiveClassReportSummary,
+  mergeAttendanceWithLiveClasses,
+} from '../../utils/liveClassUtils';
 import { BrandLogo, FourStripeBar } from './BrandMark';
 
 function formatReportPrintTitle(fullName: string): string {
@@ -37,8 +41,18 @@ export function ReportCover2026({
   const stEssays = state.essays.filter(
     (e) => e.studentId === student.id && (!publishedOnly || e.isPublished)
   );
-  const stAtt = state.attendance.filter(
-    (a) => a.studentId === student.id && (!publishedOnly || a.isPublished)
+  const stAtt = mergeAttendanceWithLiveClasses(
+    state.attendance.filter(
+      (a) => a.studentId === student.id && (!publishedOnly || a.isPublished)
+    ),
+    state.liveClasses,
+    state.liveClassAttendances,
+    [student]
+  );
+  const liveClassSummary = getStudentLiveClassReportSummary(
+    student,
+    state.liveClasses,
+    state.liveClassAttendances
   );
   const stQ = state.questions.filter(
     (q) => q.studentId === student.id && (!publishedOnly || q.isPublished)
@@ -252,6 +266,61 @@ export function ReportCover2026({
                   </div>
                 ))}
               </div>
+            </div>
+          </div>
+        )}
+
+        {/* Participação em Aulas ao Vivo (concluídas e canceladas) */}
+        {liveClassSummary.entries.length > 0 && (
+          <div className="space-y-2.5 print-avoid-break">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h4 className="text-sm font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
+                Participação em Aulas ao Vivo
+              </h4>
+              <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-[#94A3B8]">
+                {liveClassSummary.presentCount} presença(s) em {liveClassSummary.totalConcluded} aula(s) concluída(s)
+                {liveClassSummary.presenceRatePct !== null
+                  ? ` (${liveClassSummary.presenceRatePct}%)`
+                  : ''}
+              </span>
+            </div>
+            <div className="rounded-xl border border-slate-200/80 dark:border-white/[0.08] overflow-hidden divide-y divide-slate-100 dark:divide-white/[0.06]">
+              {liveClassSummary.entries.slice(0, 8).map((entry) => (
+                <div
+                  key={entry.sessionId}
+                  className="px-3.5 sm:px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-4 text-xs"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="font-semibold text-[#0F172A] dark:text-[#F8FAFC] truncate">
+                      {entry.title}
+                    </div>
+                    <div className="font-mono text-[11px] text-slate-500 dark:text-[#94A3B8] tabular-nums">
+                      {entry.dateLabel} · {entry.startHm}
+                      {entry.endHm !== '—' ? ` – ${entry.endHm}` : ''}
+                      {entry.durationLabel !== '—' ? ` (${entry.durationLabel})` : ''}
+                    </div>
+                  </div>
+                  <div className="shrink-0 font-semibold tabular-nums">
+                    {entry.status === 'cancelled' ? (
+                      <span className="text-amber-700 dark:text-amber-400">
+                        Cancelada pelo professor
+                      </span>
+                    ) : entry.present ? (
+                      <span className="text-emerald-700 dark:text-emerald-400">
+                        Presença confirmada às {entry.joinedAtHm}
+                      </span>
+                    ) : entry.justified ? (
+                      <span className="text-amber-700 dark:text-amber-300">
+                        Falta justificada{entry.justification ? ` (${entry.justification})` : ''}
+                      </span>
+                    ) : (
+                      <span className="text-rose-600 dark:text-rose-400">
+                        Falta
+                      </span>
+                    )}
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
         )}

@@ -97,7 +97,77 @@ export async function sendPortalEmailNotification(
   } catch {
     return {
       ok: false,
-      error: 'Erro de rede ao comunicar com o serviço de e-mail (/api/send-email).',
+      error: 'Erro de rede ao comunicar com o serviço de e-mail.',
     };
   }
 }
+
+export interface LiveClassEmailRequest {
+  type: 'start' | 'cancel';
+  title: string;
+  countdownMinutes?: number;
+  cancelReason?: string;
+  recipients: string[];
+}
+
+/**
+ * Dispara avisos automáticos de início ou cancelamento de aula ao vivo em BCC para alunos ativos.
+ * Nunca lança exceção nem bloqueia a criação ou cancelamento da aula no portal.
+ */
+export async function sendLiveClassEmailNotification(
+  payload: LiveClassEmailRequest
+): Promise<SendEmailResult> {
+  const cleanRecipients = Array.from(
+    new Set(payload.recipients.map((e) => normalizeEmail(e)).filter(Boolean))
+  );
+
+  if (cleanRecipients.length === 0) {
+    return { ok: false, error: 'Nenhum aluno ativo com e-mail válido para notificar.' };
+  }
+
+  if (!isFirebaseConfigured || !auth?.currentUser) {
+    return {
+      ok: false,
+      error: 'Aviso por e-mail disponível apenas no portal publicado.',
+    };
+  }
+
+  try {
+    const idToken = await auth.currentUser.getIdToken();
+    const res = await fetch('/api/notify-live-class', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({
+        ...payload,
+        recipients: cleanRecipients,
+      }),
+    });
+
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      sentCount?: number;
+      error?: string;
+    };
+
+    if (!res.ok) {
+      return {
+        ok: false,
+        error: data.error || 'Não foi possível enviar os avisos por e-mail.',
+      };
+    }
+
+    return {
+      ok: true,
+      sentCount: data.sentCount ?? cleanRecipients.length,
+    };
+  } catch {
+    return {
+      ok: false,
+      error: 'Falha de conexão ao enviar os avisos por e-mail.',
+    };
+  }
+}
+

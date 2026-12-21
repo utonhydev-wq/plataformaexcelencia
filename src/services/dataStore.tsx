@@ -7,7 +7,7 @@ import {
   signOut,
   updatePassword,
 } from 'firebase/auth';
-import { doc, getDoc } from 'firebase/firestore';
+import { collection, doc, getDoc, onSnapshot, query, where } from 'firebase/firestore';
 import {
   createDemoSeedState,
   createEmptyProductionState,
@@ -47,6 +47,9 @@ import type {
   DifficultyPlan,
   Essay,
   ExtracurricularActivity,
+  LiveClassAttendance,
+  LiveClassCountdownMinutes,
+  LiveClassSession,
   Notice,
   PedagogicalAlert,
   PedagogicalComment,
@@ -66,6 +69,12 @@ import {
   generateNextStudentCode,
   suggestMasteryLevel,
 } from '../utils/academicMetrics';
+import {
+  buildLiveAttendanceId,
+  calculateDurationMinutes,
+  normalizeMeetUrl,
+} from '../utils/liveClassUtils';
+import { sendLiveClassEmailNotification } from './emailService';
 
 const LOCAL_STORAGE_KEY = 'plataforma_excelencia_demo_state_v1';
 
@@ -74,18 +83,26 @@ function uid(prefix: string): string {
 }
 
 function loadInitialLocalState(): PortalState {
+  const fallback = createDemoSeedState();
   try {
     const saved = localStorage.getItem(LOCAL_STORAGE_KEY);
     if (saved) {
-      const parsed = JSON.parse(saved) as PortalState;
+      const parsed = JSON.parse(saved) as Partial<PortalState>;
       if (parsed && Array.isArray(parsed.students) && Array.isArray(parsed.subjects)) {
-        return parsed;
+        return {
+          ...fallback,
+          ...parsed,
+          liveClasses: Array.isArray(parsed.liveClasses) ? parsed.liveClasses : fallback.liveClasses,
+          liveClassAttendances: Array.isArray(parsed.liveClassAttendances)
+            ? parsed.liveClassAttendances
+            : fallback.liveClassAttendances,
+        } as PortalState;
       }
     }
   } catch {
     // Fallback para seed padrão
   }
-  return createDemoSeedState();
+  return fallback;
 }
 
 function serializeStudentForFirestore(student: Student): Record<string, unknown> {
@@ -148,6 +165,10 @@ export interface PortalContextValue {
   addQuestionLog: (item: Omit<QuestionLog, 'id'>) => void;
   deleteQuestionLog: (id: string) => void;
   addAttendance: (item: Omit<AttendanceRecord, 'id'>) => void;
+  updateAttendance: (
+    id: string,
+    patch: Pick<AttendanceRecord, 'status' | 'observations' | 'justification'>
+  ) => Promise<{ ok: boolean; error?: string }>;
   deleteAttendance: (id: string) => void;
   addReading: (item: Omit<ReadingLog, 'id'>) => void;
   deleteReading: (id: string) => void;
@@ -190,6 +211,31 @@ export interface PortalContextValue {
   restoreBackupState: (newState: PortalState) => void;
   resetDemoData: () => void;
   recordAuditExport: (label: string) => void;
+  // Módulo Aulas ao Vivo (Google Meet)
+  startLiveClass: (input: {
+    title: string;
+    meetUrl: string;
+    countdownMinutes: LiveClassCountdownMinutes;
+    notifyByEmail: boolean;
+  }) => Promise<{ ok: boolean; session?: LiveClassSession; error?: string }>;
+  activateLiveClassNow: (sessionId: string) => Promise<void>;
+  endLiveClass: (sessionId: string) => Promise<{ ok: boolean; error?: string }>;
+  cancelLiveClass: (
+    sessionId: string,
+    cancelReason?: string
+  ) => Promise<{ ok: boolean; error?: string }>;
+  joinLiveClass: (
+    session: LiveClassSession,
+    student: Student
+  ) => Promise<{ ok: boolean; attendance?: LiveClassAttendance; alreadyRegistered?: boolean }>;
+  overrideLiveClassAttendance: (input: {
+    sessionId: string;
+    sessionTitle: string;
+    student: Pick<Student, 'id' | 'authUid' | 'fullName'>;
+    status: LiveClassAttendance['status'];
+    justification?: string;
+    observations?: string;
+  }) => Promise<{ ok: boolean; error?: string }>;
 }
 
 const PortalContext = createContext<PortalContextValue | null>(null);
@@ -329,6 +375,50 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     return () => unsubscribe();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isDemoMode]);
+
+  // Listeners em tempo real para Aulas ao Vivo e Presença Automática
+  useEffect(() => {
+    if (isDemoMode || !db || !session) return;
+
+    const unsubClasses = onSnapshot(
+      collection(db, FIRESTORE_COLLECTIONS.liveClasses),
+      (snapshot) => {
+        const list: LiveClassSession[] = snapshot.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<LiveClassSession, 'id'>) }))
+          .sort((a, b) => Date.parse(b.createdAt || '') - Date.parse(a.createdAt || ''));
+        setState((prev) => ({ ...prev, liveClasses: list }));
+      },
+      () => {
+        // Falha silenciosa em caso de desconexão momentânea
+      }
+    );
+
+    const attendanceQuery =
+      session.role === 'admin'
+        ? collection(db, FIRESTORE_COLLECTIONS.liveClassAttendances)
+        : query(
+            collection(db, FIRESTORE_COLLECTIONS.liveClassAttendances),
+            where('studentId', '==', session.studentId || '__none__')
+          );
+
+    const unsubAttendances = onSnapshot(
+      attendanceQuery,
+      (snapshot) => {
+        const list: LiveClassAttendance[] = snapshot.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<LiveClassAttendance, 'id'>) }))
+          .sort((a, b) => Date.parse(b.joinedAt || '') - Date.parse(a.joinedAt || ''));
+        setState((prev) => ({ ...prev, liveClassAttendances: list }));
+      },
+      () => {
+        // Falha silenciosa em caso de desconexão momentânea
+      }
+    );
+
+    return () => {
+      unsubClasses();
+      unsubAttendances();
+    };
+  }, [isDemoMode, session?.role, session?.studentId]);
 
   // Alertas pedagógicos derivados da fonte única de verdade + overrides manuais
   const allAlerts = useMemo(() => {
@@ -1409,6 +1499,49 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     }));
   };
 
+  const updateAttendance: PortalContextValue['updateAttendance'] = async (id, patch) => {
+    if (!isAdminSession()) {
+      return { ok: false, error: 'Apenas o professor pode alterar registros de frequência.' };
+    }
+    const existing = state.attendance.find((a) => a.id === id);
+    if (!existing) {
+      return { ok: false, error: 'Registro de frequência não encontrado.' };
+    }
+    const updated: AttendanceRecord = {
+      ...existing,
+      status: patch.status,
+      observations: patch.observations.trim(),
+      justification: patch.justification?.trim() || undefined,
+    };
+    if (!isDemoMode) {
+      try {
+        await upsertFirestoreDocStrict(FIRESTORE_COLLECTIONS.attendance, updated.id, {
+          ...updated,
+          published: Boolean(updated.isPublished),
+        });
+      } catch (err) {
+        return {
+          ok: false,
+          error: translateFirebaseError(err, 'Não foi possível salvar a alteração de frequência.'),
+        };
+      }
+    }
+    setState((prev) => ({
+      ...prev,
+      attendance: prev.attendance.map((a) => (a.id === id ? updated : a)),
+      auditLogs: appendAudit(prev, {
+        operation: 'UPDATE',
+        entity: 'attendance',
+        recordId: id,
+        previousValue: existing.status,
+        currentValue: updated.justification
+          ? `${updated.status} (${updated.justification})`
+          : updated.status,
+      }),
+    }));
+    return { ok: true };
+  };
+
   const deleteAttendance = (id: string) => {
     if (!isAdminSession()) return;
     if (!isDemoMode) {
@@ -2095,6 +2228,389 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     }));
   };
 
+  // =========================================================================
+  // MÓDULO DE AULAS AO VIVO (GOOGLE MEET) + PRESENÇA AUTOMÁTICA
+  // =========================================================================
+  const startLiveClass: PortalContextValue['startLiveClass'] = async ({
+    title,
+    meetUrl,
+    countdownMinutes,
+    notifyByEmail,
+  }) => {
+    if (!isAdminSession()) {
+      return { ok: false, error: 'Ação disponível apenas para o Prof. Felipe Henry.' };
+    }
+    const cleanTitle = title.trim();
+    if (!cleanTitle) {
+      return { ok: false, error: 'Informe o título ou assunto da aula.' };
+    }
+    const safeUrl = normalizeMeetUrl(meetUrl);
+    if (!safeUrl) {
+      return {
+        ok: false,
+        error: 'Informe um link válido do Google Meet começando com https://.',
+      };
+    }
+
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+    const startsIso = new Date(nowMs + countdownMinutes * 60 * 1000).toISOString();
+    const initialStatus = countdownMinutes === 0 ? 'live' : 'countdown';
+
+    const newSession: LiveClassSession = {
+      id: uid('lc'),
+      title: cleanTitle,
+      meetUrl: safeUrl,
+      status: initialStatus,
+      countdownMinutes,
+      createdAt: nowIso,
+      startsAt: startsIso,
+      startedAt: initialStatus === 'live' ? nowIso : null,
+      endedAt: null,
+      durationMinutes: null,
+      cancelledAt: null,
+      cancelReason: '',
+      createdBy: session?.displayName || 'Prof. Felipe Henry',
+    };
+
+    if (!isDemoMode) {
+      const writeRes = await upsertFirestoreDocStrict(
+        FIRESTORE_COLLECTIONS.liveClasses,
+        newSession.id,
+        { ...newSession }
+      );
+      if (writeRes.ok === false) {
+        return {
+          ok: false,
+          error: 'Não foi possível iniciar a aula agora. Verifique sua conexão e tente novamente.',
+        };
+      }
+    }
+
+    setState((prev) => ({
+      ...prev,
+      liveClasses: [newSession, ...(prev.liveClasses ?? []).filter((c) => c.id !== newSession.id)],
+      auditLogs: appendAudit(prev, {
+        operation: 'INSERT',
+        entity: 'live_classes',
+        recordId: newSession.id,
+        currentValue: `${newSession.title} (${countdownMinutes === 0 ? 'Agora' : `${countdownMinutes} min`})`,
+      }),
+    }));
+
+    if (notifyByEmail) {
+      const activeEmails = state.students
+        .filter((s) => s.status === 'active' && Boolean(s.loginEmail))
+        .map((s) => s.loginEmail);
+      if (activeEmails.length > 0 && !isDemoMode) {
+        void sendLiveClassEmailNotification({
+          type: 'start',
+          title: cleanTitle,
+          countdownMinutes,
+          recipients: activeEmails,
+        }).then((res) => {
+          if (res.ok) {
+            notify(
+              `Aviso enviado por e-mail para ${res.sentCount ?? activeEmails.length} aluno(s) ativo(s).`,
+              'success'
+            );
+          } else {
+            notify('Aula iniciada no portal. Não foi possível enviar os avisos por e-mail.', 'warning');
+          }
+        });
+      } else if (isDemoMode) {
+        notify(
+          countdownMinutes === 0
+            ? 'Aula ao vivo iniciada no portal para a turma!'
+            : `Contagem de ${countdownMinutes} min iniciada e aviso exibido para a turma.`,
+          'success'
+        );
+      } else {
+        notify('Aula iniciada no portal.', 'success');
+      }
+    } else {
+      notify(
+        countdownMinutes === 0
+          ? 'Aula ao vivo iniciada no portal!'
+          : `Contagem regressiva de ${countdownMinutes} min iniciada.`,
+        'success'
+      );
+    }
+
+    return { ok: true, session: newSession };
+  };
+
+  const activateLiveClassNow: PortalContextValue['activateLiveClassNow'] = async (sessionId) => {
+    const target = (state.liveClasses ?? []).find((c) => c.id === sessionId);
+    if (!target || target.status !== 'countdown') return;
+
+    const startedAt = target.startsAt || new Date().toISOString();
+    const updated: LiveClassSession = {
+      ...target,
+      status: 'live',
+      startedAt,
+    };
+
+    setState((prev) => ({
+      ...prev,
+      liveClasses: (prev.liveClasses ?? []).map((c) => (c.id === sessionId ? updated : c)),
+    }));
+
+    if (isAdminSession() && !isDemoMode) {
+      void upsertFirestoreDoc(FIRESTORE_COLLECTIONS.liveClasses, sessionId, { ...updated });
+    }
+  };
+
+  const endLiveClass: PortalContextValue['endLiveClass'] = async (sessionId) => {
+    if (!isAdminSession()) {
+      return { ok: false, error: 'Apenas o Prof. Felipe Henry pode encerrar a aula.' };
+    }
+    const target = (state.liveClasses ?? []).find((c) => c.id === sessionId);
+    if (!target) {
+      return { ok: false, error: 'Aula não encontrada.' };
+    }
+
+    const endedAt = new Date().toISOString();
+    const effectiveStart = target.startedAt || target.startsAt || target.createdAt;
+    const durationMinutes = calculateDurationMinutes(effectiveStart, endedAt) ?? 1;
+
+    const updated: LiveClassSession = {
+      ...target,
+      status: 'ended',
+      startedAt: effectiveStart,
+      endedAt,
+      durationMinutes,
+    };
+
+    if (!isDemoMode) {
+      const writeRes = await upsertFirestoreDocStrict(
+        FIRESTORE_COLLECTIONS.liveClasses,
+        sessionId,
+        { ...updated }
+      );
+      if (writeRes.ok === false) {
+        return { ok: false, error: 'Não foi possível encerrar a aula agora. Tente novamente.' };
+      }
+    }
+
+    setState((prev) => ({
+      ...prev,
+      liveClasses: (prev.liveClasses ?? []).map((c) => (c.id === sessionId ? updated : c)),
+      auditLogs: appendAudit(prev, {
+        operation: 'UPDATE',
+        entity: 'live_classes',
+        recordId: sessionId,
+        previousValue: target.status,
+        currentValue: `Encerrada (${durationMinutes} min)`,
+      }),
+    }));
+
+    notify('Aula encerrada e registrada no histórico com presença atualizada.', 'success');
+    return { ok: true };
+  };
+
+  const cancelLiveClass: PortalContextValue['cancelLiveClass'] = async (
+    sessionId,
+    cancelReason = ''
+  ) => {
+    if (!isAdminSession()) {
+      return { ok: false, error: 'Apenas o Prof. Felipe Henry pode cancelar a aula.' };
+    }
+    const target = (state.liveClasses ?? []).find((c) => c.id === sessionId);
+    if (!target) {
+      return { ok: false, error: 'Aula não encontrada.' };
+    }
+
+    const cleanReason = cancelReason.trim().slice(0, 280);
+    const cancelledAt = new Date().toISOString();
+    const updated: LiveClassSession = {
+      ...target,
+      status: 'cancelled',
+      cancelledAt,
+      cancelReason: cleanReason,
+    };
+
+    if (!isDemoMode) {
+      const writeRes = await upsertFirestoreDocStrict(
+        FIRESTORE_COLLECTIONS.liveClasses,
+        sessionId,
+        { ...updated }
+      );
+      if (writeRes.ok === false) {
+        return { ok: false, error: 'Não foi possível cancelar a aula agora. Tente novamente.' };
+      }
+    }
+
+    setState((prev) => ({
+      ...prev,
+      liveClasses: (prev.liveClasses ?? []).map((c) => (c.id === sessionId ? updated : c)),
+      auditLogs: appendAudit(prev, {
+        operation: 'UPDATE',
+        entity: 'live_classes',
+        recordId: sessionId,
+        previousValue: target.status,
+        currentValue: cleanReason ? `Cancelada: ${cleanReason}` : 'Cancelada pelo professor',
+      }),
+    }));
+
+    const activeEmails = state.students
+      .filter((s) => s.status === 'active' && Boolean(s.loginEmail))
+      .map((s) => s.loginEmail);
+
+    if (activeEmails.length > 0 && !isDemoMode) {
+      void sendLiveClassEmailNotification({
+        type: 'cancel',
+        title: target.title,
+        cancelReason: cleanReason,
+        recipients: activeEmails,
+      }).then((res) => {
+        if (res.ok) {
+          notify(
+            `Aula cancelada. E-mail enviado para ${res.sentCount ?? activeEmails.length} aluno(s) ativo(s).`,
+            'info'
+          );
+        } else {
+          notify(
+            'Aula cancelada no portal. Não foi possível enviar os avisos por e-mail.',
+            'warning'
+          );
+        }
+      });
+    } else {
+      notify('Aula cancelada e registrada na aba Aulas sem contabilizar falta.', 'info');
+    }
+
+    return { ok: true };
+  };
+
+  const joinLiveClass: PortalContextValue['joinLiveClass'] = async (liveSession, student) => {
+    const resolvedStudentUid =
+      (!isDemoMode && auth?.currentUser?.uid) || student.authUid || student.id;
+    const attendanceId = buildLiveAttendanceId(liveSession.id, resolvedStudentUid);
+
+    const existing = (state.liveClassAttendances ?? []).find(
+      (a) =>
+        a.id === attendanceId ||
+        (a.sessionId === liveSession.id &&
+          (a.studentDocId === student.id ||
+            a.studentId === resolvedStudentUid ||
+            a.studentId === student.id))
+    );
+
+    if (existing && existing.status === 'presente') {
+      return { ok: true, attendance: existing, alreadyRegistered: true };
+    }
+
+    const record: LiveClassAttendance = {
+      id: attendanceId,
+      sessionId: liveSession.id,
+      sessionTitle: liveSession.title,
+      studentId: resolvedStudentUid,
+      studentDocId: student.id,
+      studentName: student.fullName.replace(' (Demo)', ''),
+      joinedAt: new Date().toISOString(),
+      status: 'presente',
+      updatedBy: 'sistema',
+      updatedAt: new Date().toISOString(),
+    };
+
+    setState((prev) => ({
+      ...prev,
+      liveClassAttendances: [
+        record,
+        ...(prev.liveClassAttendances ?? []).filter((a) => a.id !== record.id),
+      ],
+    }));
+
+    if (!isDemoMode) {
+      void upsertFirestoreDoc(FIRESTORE_COLLECTIONS.liveClassAttendances, record.id, {
+        ...record,
+      });
+    }
+
+    notify('Presença confirmada automaticamente na aula ao vivo!', 'success');
+    return { ok: true, attendance: record, alreadyRegistered: false };
+  };
+
+  const overrideLiveClassAttendance: PortalContextValue['overrideLiveClassAttendance'] = async ({
+    sessionId,
+    sessionTitle,
+    student,
+    status,
+    justification,
+    observations,
+  }) => {
+    if (!isAdminSession()) {
+      return { ok: false, error: 'Apenas o professor pode ajustar presenças de aulas ao vivo.' };
+    }
+
+    const existing = (state.liveClassAttendances ?? []).find(
+      (a) =>
+        a.sessionId === sessionId &&
+        (a.studentDocId === student.id ||
+          a.studentId === student.id ||
+          (Boolean(student.authUid) && a.studentId === student.authUid))
+    );
+
+    const resolvedStudentUid = existing?.studentId || student.authUid || student.id;
+    const attendanceId = existing?.id || buildLiveAttendanceId(sessionId, resolvedStudentUid);
+    const nowIso = new Date().toISOString();
+
+    const record: LiveClassAttendance = {
+      id: attendanceId,
+      sessionId,
+      sessionTitle: sessionTitle || existing?.sessionTitle || 'Aula ao Vivo',
+      studentId: resolvedStudentUid,
+      studentDocId: student.id,
+      studentName: student.fullName.replace(' (Demo)', ''),
+      joinedAt: existing?.joinedAt || nowIso,
+      status,
+      ...(justification?.trim() ? { justification: justification.trim() } : {}),
+      ...(observations?.trim() ? { observations: observations.trim() } : {}),
+      updatedBy: 'professor',
+      updatedAt: nowIso,
+    };
+
+    if (!isDemoMode) {
+      try {
+        await upsertFirestoreDocStrict(FIRESTORE_COLLECTIONS.liveClassAttendances, record.id, {
+          ...record,
+        });
+      } catch (err) {
+        return {
+          ok: false,
+          error: translateFirebaseError(err, 'Não foi possível salvar o ajuste de presença.'),
+        };
+      }
+    }
+
+    setState((prev) => ({
+      ...prev,
+      liveClassAttendances: [
+        record,
+        ...(prev.liveClassAttendances ?? []).filter(
+          (a) =>
+            a.id !== record.id &&
+            !(
+              a.sessionId === sessionId &&
+              (a.studentDocId === student.id || a.studentId === resolvedStudentUid)
+            )
+        ),
+      ],
+      auditLogs: appendAudit(prev, {
+        operation: status === 'removida' ? 'DELETE' : 'UPDATE',
+        entity: 'live_class_attendances',
+        recordId: record.id,
+        previousValue: existing?.status ?? 'falta_automatica',
+        currentValue: record.justification
+          ? `${record.status} (${record.justification})`
+          : record.status,
+      }),
+    }));
+
+    return { ok: true };
+  };
+
   return (
     <PortalContext.Provider
       value={{
@@ -2133,6 +2649,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
         addQuestionLog,
         deleteQuestionLog,
         addAttendance,
+        updateAttendance,
         deleteAttendance,
         addReading,
         deleteReading,
@@ -2167,6 +2684,12 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
         restoreBackupState,
         resetDemoData,
         recordAuditExport,
+        startLiveClass,
+        activateLiveClassNow,
+        endLiveClass,
+        cancelLiveClass,
+        joinLiveClass,
+        overrideLiveClassAttendance,
       }}
     >
       {children}

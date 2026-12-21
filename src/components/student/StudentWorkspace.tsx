@@ -23,14 +23,18 @@ import {
   Menu,
   Target,
   TrendingUp,
+  Video,
   X,
 } from 'lucide-react';
 import { usePortal } from '../../services/dataStore';
 import type { StudentModuleId } from '../../types/academic';
+import { getActiveLiveClass } from '../../utils/liveClassUtils';
 import { useAnimatedPresence } from '../../utils/motionConfig';
 import { BrandLogo } from '../common/BrandMark';
 import { PwaInstallButton } from '../common/PwaInstall';
 import { ThemeToggleButton } from '../common/ThemeToggle';
+import { LiveClassBanner } from '../live/LiveClassBanner';
+import { LiveClassesModule } from '../live/LiveClassesModule';
 import {
   StudentAttendanceView,
   StudentDashboardView,
@@ -73,6 +77,7 @@ const STUDENT_NAV_GROUPS: StudentNavGroup[] = [
     label: 'Resumo',
     items: [
       { id: 's_dashboard', label: 'Início', icon: LayoutDashboard },
+      { id: 's_live_classes', label: 'Aulas', icon: Video },
       { id: 's_report', label: 'Meu relatório 2027', icon: FileBarChart2 },
       { id: 's_bulletins', label: 'Meus boletins', icon: FileSpreadsheet },
       { id: 's_notices', label: 'Meus avisos', icon: Bell },
@@ -158,6 +163,7 @@ export function StudentWorkspace({
       (n.studentId === null || n.studentId === student.id) &&
       !n.readByStudentIds.includes(student.id)
   ).length;
+  const hasActiveLiveClass = Boolean(getActiveLiveClass(state.liveClasses ?? []));
 
   const handleSelectView = (view: StudentModuleId) => {
     setActiveView(view);
@@ -226,6 +232,14 @@ export function StudentWorkspace({
                         >
                           {unreadNotices}
                         </span>
+                      )}
+                      {item.id === 's_live_classes' && hasActiveLiveClass && (
+                        <span
+                          className={`w-2 h-2 rounded-full animate-pulse shrink-0 ${
+                            active ? 'bg-white' : 'bg-emerald-500'
+                          }`}
+                          aria-hidden="true"
+                        />
                       )}
                     </button>
                   );
@@ -360,9 +374,13 @@ export function StudentWorkspace({
         </header>
 
         <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-5 lg:px-6 xl:px-8 py-5 xl:py-6 min-w-0 pb-[max(2rem,env(safe-area-inset-bottom))] print:max-w-none print:p-0 print:m-0">
+          <LiveClassBanner mode="student" student={student} />
           <div key={activeView} className="view-enter min-w-0">
           {activeView === 's_dashboard' && (
             <StudentDashboardView student={student} onNavigate={handleSelectView} />
+          )}
+          {activeView === 's_live_classes' && (
+            <LiveClassesModule mode="student" student={student} />
           )}
           {activeView === 's_report' && <StudentReportView student={student} />}
           {activeView === 's_performance' && <StudentPerformanceView student={student} />}
