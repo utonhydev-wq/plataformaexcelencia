@@ -124,7 +124,7 @@ export function StudentWorkspace({
   const { state, logout, setPreviewAsStudent } = usePortal();
   const [activeView, setActiveView] = useState<StudentModuleId>('s_dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const mobileDrawer = useAnimatedPresence(mobileMenuOpen, 220);
+  const mobileDrawer = useAnimatedPresence(mobileMenuOpen, 150);
   // Apenas o grupo ativo aberto por padrão
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
     resumo: true,
@@ -260,18 +260,25 @@ export function StudentWorkspace({
 
       {/* Drawer Mobile / Tablet (< 1024px) */}
       {mobileDrawer.shouldRender && (
-        <div className="fixed inset-0 z-40 lg:hidden flex no-print" role="dialog" aria-modal="true" aria-label="Menu do estudante">
+        <div
+          className={`fixed inset-0 z-40 lg:hidden flex opacity-100 no-print ${
+            mobileMenuOpen ? '' : 'pointer-events-none'
+          }`}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Menu do estudante"
+        >
           <div
-            className={`fixed inset-0 bg-slate-950/75 backdrop-fade ${
-              mobileDrawer.isEntering ? 'opacity-100' : 'opacity-0 pointer-events-none'
+            data-state={mobileDrawer.state}
+            className={`absolute inset-0 bg-slate-950/75 backdrop-fade ${
+              mobileDrawer.state === 'open' ? 'opacity-100' : 'opacity-0'
             }`}
             onClick={() => setMobileMenuOpen(false)}
             aria-hidden="true"
           />
           <aside
-            className={`relative w-[272px] max-w-[85vw] bg-white dark:bg-[#111827] border-r border-slate-200/80 dark:border-white/[0.08] flex flex-col h-[100dvh] pt-[env(safe-area-inset-top)] shadow-2xl z-10 drawer-panel ${
-              mobileDrawer.isEntering ? 'translate-x-0 opacity-100' : '-translate-x-full opacity-95'
-            }`}
+            data-state={mobileDrawer.state}
+            className="relative w-[272px] max-w-[85vw] bg-white dark:bg-[#111827] border-r border-slate-200/80 dark:border-white/[0.08] flex flex-col h-[100dvh] pt-[env(safe-area-inset-top)] shadow-2xl z-10 sidebar-drawer-panel"
           >
             <div className="h-16 px-4 border-b border-slate-200/80 dark:border-white/[0.08] flex items-center justify-between gap-2 shrink-0">
               <BrandLogo size="sidebar" />

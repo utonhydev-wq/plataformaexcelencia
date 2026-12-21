@@ -76,13 +76,19 @@ export function usePrefersReducedMotion(): boolean {
   return reduced;
 }
 
+export type PresenceState = 'opening' | 'open' | 'closing';
+
 /**
  * Controla montagem/desmontagem suave de modais, drawers, dropdowns e toasts,
  * permitindo animar entrada e saída em GPU (transform + opacity) antes de remover do DOM.
+ * Retorna `isClosing` e `state === 'closing'` no exato frame em que `open` passa a `false`,
+ * garantindo `pointer-events-none` imediato e saída sem atraso.
  */
-export function useAnimatedPresence(open: boolean, exitDurationMs = 190): {
+export function useAnimatedPresence(open: boolean, exitDurationMs = 150): {
   shouldRender: boolean;
   isEntering: boolean;
+  isClosing: boolean;
+  state: PresenceState;
 } {
   const [shouldRender, setShouldRender] = useState<boolean>(open);
   const [isEntering, setIsEntering] = useState<boolean>(open);
@@ -119,7 +125,11 @@ export function useAnimatedPresence(open: boolean, exitDurationMs = 190): {
     return () => window.clearTimeout(timer);
   }, [open, exitDurationMs, shouldRender]);
 
-  return { shouldRender, isEntering };
+  const isClosing = !open && shouldRender;
+  const isOpen = open && isEntering;
+  const state: PresenceState = isClosing ? 'closing' : isOpen ? 'open' : 'opening';
+
+  return { shouldRender, isEntering: isOpen, isClosing, state };
 }
 
 /**

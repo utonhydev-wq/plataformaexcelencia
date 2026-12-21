@@ -20,7 +20,7 @@ export function SlideOverDrawer({
   footer?: React.ReactNode;
   widthClass?: string;
 }) {
-  const { shouldRender, isEntering } = useAnimatedPresence(open, 220);
+  const { shouldRender, state } = useAnimatedPresence(open, 150);
   const [isAnimating, setIsAnimating] = useState(false);
 
   useEffect(() => {
@@ -29,7 +29,7 @@ export function SlideOverDrawer({
       return;
     }
     setIsAnimating(true);
-    const timer = window.setTimeout(() => setIsAnimating(false), 260);
+    const timer = window.setTimeout(() => setIsAnimating(false), 180);
     return () => window.clearTimeout(timer);
   }, [open, shouldRender]);
 
@@ -46,25 +46,25 @@ export function SlideOverDrawer({
 
   const drawerContent = (
     <div
-      className="fixed inset-0 z-[60] flex items-end sm:items-stretch justify-end no-print"
+      className={`fixed inset-0 z-[60] flex items-end sm:items-stretch justify-end opacity-100 no-print ${
+        open ? '' : 'pointer-events-none'
+      }`}
       role="dialog"
       aria-modal="true"
       aria-label={title}
     >
       <div
-        className={`fixed inset-0 bg-slate-950/75 backdrop-fade ${
-          isEntering ? 'opacity-100' : 'opacity-0 pointer-events-none'
+        data-state={state}
+        className={`absolute inset-0 bg-slate-950/75 backdrop-fade ${
+          state === 'open' ? 'opacity-100' : 'opacity-0'
         } ${isAnimating ? 'gpu-animating' : ''}`}
         onClick={onClose}
         aria-hidden="true"
       />
       <div
+        data-state={state}
         className={`relative z-10 w-full ${widthClass} bg-white dark:bg-[#111827] border-t sm:border-t-0 sm:border-l border-slate-200 dark:border-white/[0.08] rounded-t-2xl sm:rounded-none shadow-2xl flex flex-col max-h-[90dvh] sm:max-h-[100dvh] sm:h-[100dvh] sm:pt-[env(safe-area-inset-top)] drawer-panel ${
           isAnimating ? 'gpu-animating' : ''
-        } ${
-          isEntering
-            ? 'translate-y-0 sm:translate-x-0 opacity-100'
-            : 'translate-y-6 sm:translate-y-0 sm:translate-x-full opacity-95'
         }`}
       >
         <div className="px-4 sm:px-6 py-4 border-b border-slate-200 dark:border-white/[0.08] flex items-start justify-between gap-3 shrink-0">
@@ -93,7 +93,7 @@ export function SlideOverDrawer({
         </div>
 
         {footer && (
-          <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-t border-slate-200 dark:border-white/[0.08] bg-slate-50/90 dark:bg-[#090E1A]/75 shrink-0 pb-[max(1rem,env(safe-area-inset-bottom))]">
+          <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-t border-slate-200 dark:border-white/[0.08] bg-slate-50 dark:bg-[#0D1322] shrink-0 pb-[max(1rem,env(safe-area-inset-bottom))]">
             {footer}
           </div>
         )}

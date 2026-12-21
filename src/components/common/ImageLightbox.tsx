@@ -15,7 +15,7 @@ export function ImageLightbox({
   if (image) lastImageRef.current = image;
   const activeImage = image ?? lastImageRef.current;
 
-  const { shouldRender, isEntering } = useAnimatedPresence(Boolean(image), 190);
+  const { shouldRender, state } = useAnimatedPresence(Boolean(image), 150);
 
   useEffect(() => {
     if (!image) return;
@@ -33,16 +33,26 @@ export function ImageLightbox({
 
   if (!shouldRender || !activeImage) return null;
 
+  const isVisible = state === 'open';
+
   const lightboxContent = (
     <div
       role="dialog"
       aria-modal="true"
       aria-label={`Visualização ampliada: ${activeImage.label}`}
-      className={`fixed inset-0 z-[80] bg-black/90 flex flex-col px-4 sm:px-6 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] backdrop-fade ${
-        isEntering ? 'opacity-100' : 'opacity-0 pointer-events-none'
+      className={`fixed inset-0 z-[80] flex flex-col px-4 sm:px-6 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] opacity-100 ${
+        image ? '' : 'pointer-events-none'
       }`}
     >
-      <div className="flex items-center justify-between gap-4 pb-3 text-white">
+      <div
+        data-state={state}
+        aria-hidden="true"
+        onClick={onClose}
+        className={`absolute inset-0 bg-black/90 backdrop-fade ${
+          isVisible ? 'opacity-100' : 'opacity-0'
+        }`}
+      />
+      <div className="relative z-10 flex items-center justify-between gap-4 pb-3 text-white">
         <div className="text-sm font-semibold truncate">{activeImage.label}</div>
         <div className="flex items-center gap-2 shrink-0">
           <button
@@ -75,17 +85,19 @@ export function ImageLightbox({
         </div>
       </div>
 
-      <div className="flex-1 overflow-auto flex items-start justify-center rounded-xl bg-black/30 p-4">
+      <div className="relative z-10 flex-1 overflow-auto flex items-start justify-center rounded-xl bg-black/30 p-4">
         <img
           src={activeImage.dataUrl}
           alt={activeImage.label}
           referrerPolicy="no-referrer"
           style={{
-            transform: `scale(${isEntering ? zoom : Math.max(0.97, zoom * 0.97)})`,
+            transform: `scale(${isVisible ? zoom : Math.max(0.98, zoom * 0.98)})`,
             transformOrigin: 'top center',
+            transitionDuration: state === 'closing' ? '110ms' : '160ms',
+            transitionTimingFunction: state === 'closing' ? 'ease-in' : 'var(--ease-premium)',
           }}
-          className={`max-w-full rounded-lg shadow-xl gpu-transition ${
-            isEntering ? 'opacity-100' : 'opacity-0'
+          className={`max-w-full rounded-lg shadow-xl transition-[transform,opacity] ${
+            isVisible ? 'opacity-100' : 'opacity-0'
           }`}
         />
       </div>

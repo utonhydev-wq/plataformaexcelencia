@@ -305,31 +305,140 @@
 /* Menu dropdown (3 pontinhos), modais, drawers e toasts (entrada e saída GPU) */
 .backdrop-fade {
   transition-property: opacity;
-  transition-duration: 180ms;
+  transition-duration: 160ms;
   transition-timing-function: ease-out;
+}
+
+.backdrop-fade[data-state='closing'] {
+  transition-duration: 130ms;
+  transition-timing-function: ease-in;
 }
 
 .menu-pop {
   transition-property: transform, opacity;
-  transition-duration: 180ms;
+  transition-duration: 150ms;
   transition-timing-function: var(--ease-premium);
 }
 
+/* Modais centrais / bottom-sheet mobile:
+   - Mobile (< 640px): 100% opaco ao fechar, desliza apenas translateY(100%) em 150ms.
+   - Desktop (>= 640px): abertura 160ms, saída seca em 110ms ease-in (scale 0.98 + opacity 0). */
 .modal-panel {
-  transition-property: transform, opacity;
-  transition-duration: 200ms;
-  transition-timing-function: var(--ease-premium);
+  transform: translate3d(0, calc(100% + 2rem), 0);
+  opacity: 1;
+  transition-property: transform;
+  transition-duration: 160ms;
+  transition-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
 }
 
+.modal-panel[data-state='open'] {
+  transform: translate3d(0, 0, 0);
+  opacity: 1;
+}
+
+.modal-panel[data-state='closing'] {
+  transform: translate3d(0, calc(100% + 2rem), 0);
+  opacity: 1;
+  transition-property: transform;
+  transition-duration: 150ms;
+  transition-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+@media (min-width: 640px) {
+  .modal-panel {
+    transform: scale(0.97);
+    opacity: 0;
+    transition-property: transform, opacity;
+    transition-duration: 160ms;
+    transition-timing-function: var(--ease-premium);
+  }
+
+  .modal-panel[data-state='open'] {
+    transform: scale(1);
+    opacity: 1;
+  }
+
+  .modal-panel[data-state='closing'] {
+    transform: scale(0.98);
+    opacity: 0;
+    transition-property: transform, opacity;
+    transition-duration: 110ms;
+    transition-timing-function: ease-in;
+  }
+}
+
+/* Painéis deslizantes (SlideOverDrawer):
+   - Mobile (< 640px): 100% opaco ao fechar, desliza apenas translateY(100%) em 150ms.
+   - Desktop (>= 640px): abertura 160ms, saída seca em 110ms ease-in (scale 0.98 + opacity 0). */
 .drawer-panel {
-  transition-property: transform, opacity;
-  transition-duration: 220ms;
-  transition-timing-function: var(--ease-premium);
+  transform: translate3d(0, 100%, 0);
+  opacity: 1;
+  transition-property: transform;
+  transition-duration: 160ms;
+  transition-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.drawer-panel[data-state='open'] {
+  transform: translate3d(0, 0, 0);
+  opacity: 1;
+}
+
+.drawer-panel[data-state='closing'] {
+  transform: translate3d(0, 100%, 0);
+  opacity: 1;
+  transition-property: transform;
+  transition-duration: 150ms;
+  transition-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+@media (min-width: 640px) {
+  .drawer-panel {
+    transform: translate3d(100%, 0, 0);
+    opacity: 0;
+    transition-property: transform, opacity;
+    transition-duration: 160ms;
+    transition-timing-function: var(--ease-premium);
+  }
+
+  .drawer-panel[data-state='open'] {
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+  }
+
+  .drawer-panel[data-state='closing'] {
+    transform: translate3d(100%, 0, 0) scale(0.98);
+    opacity: 0;
+    transition-property: transform, opacity;
+    transition-duration: 110ms;
+    transition-timing-function: ease-in;
+  }
+}
+
+/* Menu lateral deslizante mobile (sem reduzir opacity) */
+.sidebar-drawer-panel {
+  transform: translate3d(-100%, 0, 0);
+  opacity: 1;
+  transition-property: transform;
+  transition-duration: 160ms;
+  transition-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.sidebar-drawer-panel[data-state='open'] {
+  transform: translate3d(0, 0, 0);
+  opacity: 1;
+}
+
+.sidebar-drawer-panel[data-state='closing'] {
+  transform: translate3d(-100%, 0, 0);
+  opacity: 1;
+  transition-property: transform;
+  transition-duration: 150ms;
+  transition-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 .toast-motion {
   transition-property: transform, opacity;
-  transition-duration: 200ms;
+  transition-duration: 160ms;
   transition-timing-function: var(--ease-premium);
 }
 

@@ -44,7 +44,8 @@ export function LoginView({
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [testAccountsOpen, setTestAccountsOpen] = useState(false);
-  const testModal = useAnimatedPresence(testAccountsOpen && isDemoMode, 200);
+  const testModalOpen = testAccountsOpen && isDemoMode;
+  const testModal = useAnimatedPresence(testModalOpen, 150);
 
   useEffect(() => {
     if (!testAccountsOpen) return;
@@ -259,21 +260,25 @@ export function LoginView({
       {/* Modal leve de Contas de Teste (somente ao clicar no link discreto do rodapé) */}
       {testModal.shouldRender && (
         <div
-          className={`fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-950/75 backdrop-fade ${
-            testModal.isEntering ? 'opacity-100' : 'opacity-0 pointer-events-none'
+          className={`fixed inset-0 z-[60] flex items-end sm:items-center justify-center p-4 pb-[max(1rem,env(safe-area-inset-bottom))] opacity-100 ${
+            testModalOpen ? '' : 'pointer-events-none'
           }`}
           role="dialog"
           aria-modal="true"
           aria-label="Contas de teste"
-          onClick={() => setTestAccountsOpen(false)}
         >
           <div
-            onClick={(e) => e.stopPropagation()}
-            className={`w-full max-w-md max-h-[90dvh] overflow-y-auto overflow-x-hidden overscroll-contain modal-scroll rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-white/[0.08] p-6 shadow-2xl space-y-4 modal-panel ${
-              testModal.isEntering
-                ? 'opacity-100 scale-100 translate-y-0'
-                : 'opacity-0 scale-[0.97] translate-y-2'
+            data-state={testModal.state}
+            aria-hidden="true"
+            onClick={() => setTestAccountsOpen(false)}
+            className={`absolute inset-0 bg-slate-950/75 backdrop-fade ${
+              testModal.state === 'open' ? 'opacity-100' : 'opacity-0'
             }`}
+          />
+          <div
+            data-state={testModal.state}
+            onClick={(e) => e.stopPropagation()}
+            className="relative z-10 w-full max-w-md max-h-[90dvh] overflow-y-auto overflow-x-hidden overscroll-contain modal-scroll rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-white/[0.08] p-6 shadow-2xl space-y-4 modal-panel"
           >
             <div className="flex items-start justify-between gap-3">
               <div>
