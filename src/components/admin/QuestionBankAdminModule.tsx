@@ -6,6 +6,8 @@ import {
   Database,
   Download,
   Loader2,
+  Minus,
+  Plus,
   Search,
   Send,
   Square,
@@ -30,6 +32,10 @@ import type {
   QuestionBankItem,
   QuestionBankSource,
 } from '../../types/academic';
+import {
+  clampIntFromInput,
+  sanitizeDigitsInput,
+} from '../../utils/numericInputUtils';
 import {
   AREA_SUBJECT_SUGGESTIONS,
   ENEM_OFFICIAL_YEARS,
@@ -108,7 +114,8 @@ export function QuestionBankAdminModule({
   const [aiSubject, setAiSubject] = useState<string>('Física');
   const [aiTopic, setAiTopic] = useState<string>('');
   const [aiDifficulty, setAiDifficulty] = useState<QuestionBankDifficulty>('Média');
-  const [aiQuantity, setAiQuantity] = useState<number>(3);
+  const [quantityInput, setQuantityInput] = useState<string>('3');
+  const aiQuantity = clampIntFromInput(quantityInput, 1, 10, 1);
   const [aiAssignMode, setAiAssignMode] = useState<'bank_only' | 'assign_student'>('bank_only');
   const [aiTargetStudentId, setAiTargetStudentId] = useState<string>(
     selectedStudentId !== 'all' ? selectedStudentId : activeStudents[0]?.id ?? ''
@@ -305,6 +312,9 @@ export function QuestionBankAdminModule({
       return;
     }
 
+    const resolvedQuantity = clampIntFromInput(quantityInput, 1, 10, 1);
+    setQuantityInput(String(resolvedQuantity));
+
     setAiGenerating(true);
     setAiError(null);
     setAiResultInfo(null);
@@ -322,7 +332,7 @@ export function QuestionBankAdminModule({
         subject: aiSubject,
         topic: cleanTopic,
         difficulty: aiDifficulty,
-        quantity: aiQuantity,
+        quantity: resolvedQuantity,
         existingSummaries: summaries,
         existingFingerprints: fingerprints,
       });
@@ -608,17 +618,43 @@ export function QuestionBankAdminModule({
                 >
                   Quantidade (1 a 10)
                 </label>
-                <input
-                  id="ai-qty"
-                  type="number"
-                  min={1}
-                  max={10}
-                  value={aiQuantity}
-                  onChange={(e) =>
-                    setAiQuantity(Math.min(10, Math.max(1, Number(e.target.value) || 1)))
-                  }
-                  className={INPUT_CLASS}
-                />
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    aria-label="Diminuir quantidade"
+                    disabled={aiQuantity <= 1}
+                    onClick={() => {
+                      const next = Math.max(1, clampIntFromInput(quantityInput, 1, 10, 1) - 1);
+                      setQuantityInput(String(next));
+                    }}
+                    className="min-h-[44px] min-w-[44px] rounded-xl border border-slate-300 dark:border-white/[0.1] bg-white dark:bg-[#1B2436] hover:bg-slate-100 dark:hover:bg-[#243047] disabled:opacity-40 disabled:cursor-not-allowed text-[#0F172A] dark:text-[#F8FAFC] inline-flex items-center justify-center shrink-0 cursor-pointer color-transition"
+                  >
+                    <Minus className="w-4 h-4" />
+                  </button>
+                  <input
+                    id="ai-qty"
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    autoComplete="off"
+                    value={quantityInput}
+                    onChange={(e) => setQuantityInput(sanitizeDigitsInput(e.target.value, 2))}
+                    onBlur={() => setQuantityInput(String(clampIntFromInput(quantityInput, 1, 10, 1)))}
+                    className="w-full min-h-[44px] px-2 py-2 rounded-xl border border-slate-300 dark:border-white/[0.1] bg-white dark:bg-[#1B2436] text-center font-mono text-base sm:text-sm font-semibold tabular-nums text-[#0F172A] dark:text-[#F8FAFC] placeholder:text-slate-400 dark:placeholder:text-slate-500"
+                  />
+                  <button
+                    type="button"
+                    aria-label="Aumentar quantidade"
+                    disabled={aiQuantity >= 10}
+                    onClick={() => {
+                      const next = Math.min(10, clampIntFromInput(quantityInput, 1, 10, 1) + 1);
+                      setQuantityInput(String(next));
+                    }}
+                    className="min-h-[44px] min-w-[44px] rounded-xl border border-slate-300 dark:border-white/[0.1] bg-white dark:bg-[#1B2436] hover:bg-slate-100 dark:hover:bg-[#243047] disabled:opacity-40 disabled:cursor-not-allowed text-[#0F172A] dark:text-[#F8FAFC] inline-flex items-center justify-center shrink-0 cursor-pointer color-transition"
+                  >
+                    <Plus className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
             </div>
 

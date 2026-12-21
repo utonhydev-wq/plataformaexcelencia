@@ -20,6 +20,12 @@ import {
   type PdfReportBlocks,
 } from '../../services/exportService';
 import type { AlertStatus } from '../../types/academic';
+import {
+  clampDecimalFromInput,
+  clampIntFromInput,
+  sanitizeDecimalInput,
+  sanitizeDigitsInput,
+} from '../../utils/numericInputUtils';
 import { CustomSelect } from '../CustomSelect';
 
 const INPUT_CLASS =
@@ -255,6 +261,10 @@ export function SettingsModule() {
   const { state, updateSettings, restoreBackupState, resetDemoData, isDemoMode, recordAuditExport, notify } =
     usePortal();
   const [restoreMsg, setRestoreMsg] = useState<string | null>(null);
+  const [wAssessText, setWAssessText] = useState(String(state.settings.gradeWeightAssessments));
+  const [wEssayText, setWEssayText] = useState(String(state.settings.gradeWeightEssays));
+  const [attTargetText, setAttTargetText] = useState(String(state.settings.attendanceTargetPct));
+  const [minStText, setMinStText] = useState(String(state.settings.minStudentsForComparison));
 
   const handleRestore = (file: File | null) => {
     if (!file) return;
@@ -295,15 +305,17 @@ export function SettingsModule() {
               </label>
               <input
                 id="set-w-assess"
-                type="number"
-                step="0.05"
-                min={0}
-                max={1}
-                value={state.settings.gradeWeightAssessments}
-                onChange={(e) =>
-                  updateSettings({ gradeWeightAssessments: Number(e.target.value) || 0 })
-                }
-                className={`${INPUT_CLASS} font-mono tabular-nums`}
+                type="text"
+                inputMode="decimal"
+                autoComplete="off"
+                value={wAssessText}
+                onChange={(e) => setWAssessText(sanitizeDecimalInput(e.target.value, 5))}
+                onBlur={() => {
+                  const val = clampDecimalFromInput(wAssessText, 0, 1, 0.6);
+                  setWAssessText(String(val));
+                  updateSettings({ gradeWeightAssessments: val });
+                }}
+                className={`${INPUT_CLASS} font-mono text-base sm:text-sm tabular-nums`}
               />
             </div>
             <div>
@@ -312,15 +324,17 @@ export function SettingsModule() {
               </label>
               <input
                 id="set-w-essay"
-                type="number"
-                step="0.05"
-                min={0}
-                max={1}
-                value={state.settings.gradeWeightEssays}
-                onChange={(e) =>
-                  updateSettings({ gradeWeightEssays: Number(e.target.value) || 0 })
-                }
-                className={`${INPUT_CLASS} font-mono tabular-nums`}
+                type="text"
+                inputMode="decimal"
+                autoComplete="off"
+                value={wEssayText}
+                onChange={(e) => setWEssayText(sanitizeDecimalInput(e.target.value, 5))}
+                onBlur={() => {
+                  const val = clampDecimalFromInput(wEssayText, 0, 1, 0.4);
+                  setWEssayText(String(val));
+                  updateSettings({ gradeWeightEssays: val });
+                }}
+                className={`${INPUT_CLASS} font-mono text-base sm:text-sm tabular-nums`}
               />
             </div>
             <div>
@@ -329,14 +343,18 @@ export function SettingsModule() {
               </label>
               <input
                 id="set-att-target"
-                type="number"
-                min={50}
-                max={100}
-                value={state.settings.attendanceTargetPct}
-                onChange={(e) =>
-                  updateSettings({ attendanceTargetPct: Number(e.target.value) || 85 })
-                }
-                className={`${INPUT_CLASS} font-mono tabular-nums`}
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                autoComplete="off"
+                value={attTargetText}
+                onChange={(e) => setAttTargetText(sanitizeDigitsInput(e.target.value, 3))}
+                onBlur={() => {
+                  const val = clampIntFromInput(attTargetText, 50, 100, 85);
+                  setAttTargetText(String(val));
+                  updateSettings({ attendanceTargetPct: val });
+                }}
+                className={`${INPUT_CLASS} font-mono text-base sm:text-sm tabular-nums`}
               />
             </div>
             <div>
@@ -345,14 +363,18 @@ export function SettingsModule() {
               </label>
               <input
                 id="set-min-st"
-                type="number"
-                min={2}
-                max={20}
-                value={state.settings.minStudentsForComparison}
-                onChange={(e) =>
-                  updateSettings({ minStudentsForComparison: Math.max(2, Number(e.target.value) || 3) })
-                }
-                className={`${INPUT_CLASS} font-mono tabular-nums`}
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                autoComplete="off"
+                value={minStText}
+                onChange={(e) => setMinStText(sanitizeDigitsInput(e.target.value, 2))}
+                onBlur={() => {
+                  const val = clampIntFromInput(minStText, 2, 20, 3);
+                  setMinStText(String(val));
+                  updateSettings({ minStudentsForComparison: val });
+                }}
+                className={`${INPUT_CLASS} font-mono text-base sm:text-sm tabular-nums`}
               />
             </div>
           </div>

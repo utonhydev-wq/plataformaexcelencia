@@ -16,6 +16,10 @@ import type { Assessment, KnowledgeArea } from '../../types/academic';
 import { semanticPerformanceTextClass } from '../common/ChartPrimitives';
 import { RowActionsMenu } from '../common/RowActionsMenu';
 import { CustomSelect } from '../CustomSelect';
+import {
+  clampDecimalFromInput,
+  sanitizeDecimalInput,
+} from '../../utils/numericInputUtils';
 import { SlideOverDrawer } from '../common/SlideOverDrawer';
 
 const INPUT_CLASS =
@@ -449,8 +453,10 @@ export function AssessmentsModule({ selectedStudentId }: { selectedStudentId: st
   const [title, setTitle] = useState('');
   const [assessmentType, setAssessmentType] = useState<Assessment['assessmentType']>('Simulado');
   const [assessmentDate, setAssessmentDate] = useState(new Date().toISOString().slice(0, 10));
-  const [score, setScore] = useState(80);
-  const [maxScore, setMaxScore] = useState(100);
+  const [scoreInput, setScoreInput] = useState('80');
+  const [maxScoreInput, setMaxScoreInput] = useState('100');
+  const maxScore = clampDecimalFromInput(maxScoreInput, 1, 10000, 100);
+  const score = clampDecimalFromInput(scoreInput, 0, maxScore, 0);
   const [weight, setWeight] = useState('1');
   const [notes, setNotes] = useState('');
   const [isPublished, setIsPublished] = useState(true);
@@ -459,15 +465,21 @@ export function AssessmentsModule({ selectedStudentId }: { selectedStudentId: st
     e.preventDefault();
     const sid = selectedStudentId !== 'all' ? selectedStudentId : studentId;
     if (!sid || !subjectId || !title.trim()) return;
+    const resolvedMax = clampDecimalFromInput(maxScoreInput, 1, 10000, 100);
+    const resolvedScore = clampDecimalFromInput(scoreInput, 0, resolvedMax, 0);
+    const resolvedWeight = clampDecimalFromInput(weight, 0.1, 100, 1);
+    setMaxScoreInput(String(resolvedMax));
+    setScoreInput(String(resolvedScore));
+    setWeight(String(resolvedWeight));
     addAssessment({
       studentId: sid,
       subjectId,
       title: title.trim(),
       assessmentType,
       assessmentDate,
-      score: Math.max(0, score),
-      maxScore: Math.max(1, maxScore),
-      weight: Math.max(0.1, Number(weight) || 1),
+      score: resolvedScore,
+      maxScore: resolvedMax,
+      weight: resolvedWeight,
       notes: notes.trim(),
       isPublished,
     });
@@ -765,34 +777,39 @@ export function AssessmentsModule({ selectedStudentId }: { selectedStudentId: st
                 max={maxScore}
                 step={0.5}
                 value={score}
-                onChange={(e) => setScore(Number(e.target.value))}
+                onChange={(e) => setScoreInput(String(Number(e.target.value)))}
                 className="flex-1 h-2 cursor-pointer"
               />
               <input
                 id="as-score"
-                type="number"
+                type="text"
+                inputMode="decimal"
                 aria-label="Nota obtida"
-                step="0.5"
-                min={0}
-                max={maxScore}
-                value={score}
-                onChange={(e) => setScore(Math.max(0, Number(e.target.value) || 0))}
-                className="w-20 min-h-[40px] px-2.5 py-1 rounded-xl border border-slate-300 dark:border-white/[0.1] bg-white dark:bg-[#1B2436] text-right font-mono text-sm font-bold tabular-nums"
+                autoComplete="off"
+                value={scoreInput}
+                onChange={(e) => setScoreInput(sanitizeDecimalInput(e.target.value, 6))}
+                onBlur={() => {
+                  const m = clampDecimalFromInput(maxScoreInput, 1, 10000, 100);
+                  setScoreInput(String(clampDecimalFromInput(scoreInput, 0, m, 0)));
+                }}
+                className="w-20 min-h-[44px] sm:min-h-[40px] px-2.5 py-1 rounded-xl border border-slate-300 dark:border-white/[0.1] bg-white dark:bg-[#1B2436] text-right font-mono text-base sm:text-sm font-bold tabular-nums"
               />
               <span className="text-xs text-slate-400">/</span>
               <input
                 id="as-max"
-                type="number"
+                type="text"
+                inputMode="decimal"
                 aria-label="Nota máxima"
-                step="1"
-                min={1}
-                value={maxScore}
-                onChange={(e) => {
-                  const nextMax = Math.max(1, Number(e.target.value) || 100);
-                  setMaxScore(nextMax);
-                  if (score > nextMax) setScore(nextMax);
+                autoComplete="off"
+                value={maxScoreInput}
+                onChange={(e) => setMaxScoreInput(sanitizeDecimalInput(e.target.value, 6))}
+                onBlur={() => {
+                  const nextMax = clampDecimalFromInput(maxScoreInput, 1, 10000, 100);
+                  setMaxScoreInput(String(nextMax));
+                  const nextScore = clampDecimalFromInput(scoreInput, 0, nextMax, 0);
+                  setScoreInput(String(nextScore));
                 }}
-                className="w-20 min-h-[40px] px-2.5 py-1 rounded-xl border border-slate-300 dark:border-white/[0.1] bg-white dark:bg-[#1B2436] text-right font-mono text-sm tabular-nums"
+                className="w-20 min-h-[44px] sm:min-h-[40px] px-2.5 py-1 rounded-xl border border-slate-300 dark:border-white/[0.1] bg-white dark:bg-[#1B2436] text-right font-mono text-base sm:text-sm tabular-nums"
               />
             </div>
           </div>

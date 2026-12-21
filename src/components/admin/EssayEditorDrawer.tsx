@@ -15,8 +15,57 @@ import { sendPortalEmailNotification } from '../../services/emailService';
 import type { Essay, Student } from '../../types/academic';
 import { calculateEssayDelayDays, calculateEssayTotalScore } from '../../utils/academicMetrics';
 import { compressEssayImage, formatFileSizeKb } from '../../utils/imageCompressor';
+import {
+  clampIntFromInput,
+  sanitizeDigitsInput,
+} from '../../utils/numericInputUtils';
 import { CustomSelect } from '../CustomSelect';
 import { SlideOverDrawer } from '../common/SlideOverDrawer';
+
+function ClampedIntInput({
+  value,
+  min,
+  max,
+  ariaLabel,
+  className,
+  onCommit,
+}: {
+  value: number;
+  min: number;
+  max: number;
+  ariaLabel: string;
+  className: string;
+  onCommit: (next: number) => void;
+}) {
+  const [text, setText] = useState(String(value));
+  const [focused, setFocused] = useState(false);
+
+  useEffect(() => {
+    if (!focused) {
+      setText(String(value));
+    }
+  }, [value, focused]);
+
+  return (
+    <input
+      type="text"
+      inputMode="numeric"
+      pattern="[0-9]*"
+      autoComplete="off"
+      aria-label={ariaLabel}
+      value={text}
+      onFocus={() => setFocused(true)}
+      onChange={(e) => setText(sanitizeDigitsInput(e.target.value, String(max).length))}
+      onBlur={() => {
+        setFocused(false);
+        const clamped = clampIntFromInput(text, min, max, min);
+        setText(String(clamped));
+        onCommit(clamped);
+      }}
+      className={className}
+    />
+  );
+}
 
 type CompKey = 'c1' | 'c2' | 'c3' | 'c4' | 'c5';
 
@@ -78,16 +127,12 @@ const CompetencySlidersSection = memo(function CompetencySlidersSection({
                 onChange={(e) => onChangeScore(comp.id, Number(e.target.value))}
                 className="col-span-8 sm:col-span-5 h-2 cursor-pointer"
               />
-              <input
-                type="number"
-                aria-label={`Nota numérica ${comp.label}`}
+              <ClampedIntInput
+                ariaLabel={`Nota numérica ${comp.label}`}
                 min={0}
                 max={200}
-                step={20}
                 value={val}
-                onChange={(e) =>
-                  onChangeScore(comp.id, Math.min(200, Math.max(0, Number(e.target.value) || 0)))
-                }
+                onCommit={(n) => onChangeScore(comp.id, n)}
                 className="col-span-4 sm:col-span-2 min-h-[44px] sm:min-h-[38px] px-2 py-1 rounded-lg border border-slate-300 dark:border-white/[0.1] bg-white dark:bg-[#1B2436] text-right font-mono text-base sm:text-xs font-bold tabular-nums"
               />
             </div>
@@ -383,16 +428,12 @@ const DiagnosticsSection = memo(function DiagnosticsSection({
               <span className="truncate min-w-0 text-slate-700 dark:text-slate-300" title={crit}>
                 {crit}
               </span>
-              <input
-                type="number"
+              <ClampedIntInput
                 min={0}
                 max={20}
-                aria-label={`Ocorrências de ${crit}`}
+                ariaLabel={`Ocorrências de ${crit}`}
                 value={val}
-                onChange={(e) => {
-                  const n = Math.min(20, Math.max(0, Number(e.target.value) || 0));
-                  onChangeDiagnostic(activeTab, crit, n);
-                }}
+                onCommit={(n) => onChangeDiagnostic(activeTab, crit, n)}
                 className="w-14 shrink-0 min-h-[40px] sm:min-h-[34px] px-2 py-1 rounded-lg border border-slate-300 dark:border-white/[0.1] bg-white dark:bg-[#1B2436] text-right font-mono text-base sm:text-xs tabular-nums"
               />
             </div>

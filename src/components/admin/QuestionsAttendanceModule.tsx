@@ -36,6 +36,10 @@ import {
   formatIsoDateToBr,
   mergeAttendanceWithLiveClasses,
 } from '../../utils/liveClassUtils';
+import {
+  clampIntFromInput,
+  sanitizeDigitsInput,
+} from '../../utils/numericInputUtils';
 import { FastOpaqueModal } from '../live/LiveClassModals';
 import {
   EmptyChartState,
@@ -70,8 +74,10 @@ export function QuestionsModule({ selectedStudentId }: { selectedStudentId: stri
   const [subjectId, setSubjectId] = useState(state.subjects[0]?.id ?? '');
   const [topicId, setTopicId] = useState('');
   const [logDate, setLogDate] = useState(new Date().toISOString().slice(0, 10));
-  const [totalQuestions, setTotalQuestions] = useState(20);
-  const [correctAnswers, setCorrectAnswers] = useState(16);
+  const [totalQuestionsInput, setTotalQuestionsInput] = useState('20');
+  const [correctAnswersInput, setCorrectAnswersInput] = useState('16');
+  const totalQuestions = clampIntFromInput(totalQuestionsInput, 1, 9999, 1);
+  const correctAnswers = clampIntFromInput(correctAnswersInput, 0, totalQuestions, 0);
   const [difficulty, setDifficulty] = useState<QuestionLog['difficulty']>('Média');
   const [sourceBoard, setSourceBoard] = useState('ENEM');
   const [observations, setObservations] = useState('');
@@ -81,8 +87,10 @@ export function QuestionsModule({ selectedStudentId }: { selectedStudentId: stri
   const handleAdd = (e: React.FormEvent) => {
     e.preventDefault();
     const sid = selectedStudentId !== 'all' ? selectedStudentId : studentId;
-    const total = Math.max(1, totalQuestions);
-    const correct = Math.min(total, Math.max(0, correctAnswers));
+    const total = clampIntFromInput(totalQuestionsInput, 1, 9999, 1);
+    const correct = clampIntFromInput(correctAnswersInput, 0, total, 0);
+    setTotalQuestionsInput(String(total));
+    setCorrectAnswersInput(String(correct));
     if (!sid || !subjectId) return;
     addQuestionLog({
       studentId: sid,
@@ -463,15 +471,21 @@ export function QuestionsModule({ selectedStudentId }: { selectedStudentId: stri
                 </label>
                 <input
                   id="q-tot"
-                  type="number"
-                  min={1}
-                  value={totalQuestions}
-                  onChange={(e) => {
-                    const tot = Math.max(1, Number(e.target.value) || 1);
-                    setTotalQuestions(tot);
-                    if (correctAnswers > tot) setCorrectAnswers(tot);
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  autoComplete="off"
+                  value={totalQuestionsInput}
+                  onChange={(e) => setTotalQuestionsInput(sanitizeDigitsInput(e.target.value, 4))}
+                  onBlur={() => {
+                    const tot = clampIntFromInput(totalQuestionsInput, 1, 9999, 1);
+                    setTotalQuestionsInput(String(tot));
+                    const cor = clampIntFromInput(correctAnswersInput, 0, tot, 0);
+                    if (cor !== parseInt(correctAnswersInput || '0', 10) || correctAnswersInput.trim() === '') {
+                      setCorrectAnswersInput(String(cor));
+                    }
                   }}
-                  className={`${INPUT_CLASS} font-mono tabular-nums`}
+                  className={`${INPUT_CLASS} font-mono text-base sm:text-sm tabular-nums`}
                 />
               </div>
               <div>
@@ -480,14 +494,18 @@ export function QuestionsModule({ selectedStudentId }: { selectedStudentId: stri
                 </label>
                 <input
                   id="q-cor"
-                  type="number"
-                  min={0}
-                  max={totalQuestions}
-                  value={correctAnswers}
-                  onChange={(e) =>
-                    setCorrectAnswers(Math.min(totalQuestions, Math.max(0, Number(e.target.value) || 0)))
-                  }
-                  className={`${INPUT_CLASS} font-mono tabular-nums`}
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  autoComplete="off"
+                  value={correctAnswersInput}
+                  onChange={(e) => setCorrectAnswersInput(sanitizeDigitsInput(e.target.value, 4))}
+                  onBlur={() => {
+                    const tot = clampIntFromInput(totalQuestionsInput, 1, 9999, 1);
+                    const cor = clampIntFromInput(correctAnswersInput, 0, tot, 0);
+                    setCorrectAnswersInput(String(cor));
+                  }}
+                  className={`${INPUT_CLASS} font-mono text-base sm:text-sm tabular-nums`}
                 />
               </div>
             </div>
@@ -497,7 +515,7 @@ export function QuestionsModule({ selectedStudentId }: { selectedStudentId: stri
               min={0}
               max={totalQuestions}
               value={correctAnswers}
-              onChange={(e) => setCorrectAnswers(Number(e.target.value))}
+              onChange={(e) => setCorrectAnswersInput(String(Number(e.target.value)))}
               className="w-full h-2 cursor-pointer"
             />
           </div>
