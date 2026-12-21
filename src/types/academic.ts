@@ -492,3 +492,50 @@ export interface AuthSession {
   previewAsStudentId?: string;
   isDemoMode: boolean;
 }
+
+export type QuestionBankSource = 'enem_oficial' | 'ia_enem';
+
+export type QuestionBankArea = 'Linguagens' | 'Humanas' | 'Natureza' | 'Matemática';
+
+export type QuestionBankDifficulty = 'Fácil' | 'Média' | 'Difícil';
+
+export type QuestionOptionLetter = 'A' | 'B' | 'C' | 'D' | 'E';
+
+export interface QuestionBankOption {
+  letter: QuestionOptionLetter;
+  text: string;
+  file?: string | null;
+}
+
+export interface QuestionBankItem {
+  id: string;
+  source: QuestionBankSource;
+  examYear?: number;
+  area: QuestionBankArea;
+  subject: string;
+  topic: string;
+  difficulty: QuestionBankDifficulty;
+  contextText: string;
+  files?: string[];
+  statement: string;
+  options: QuestionBankOption[];
+  correctOption: QuestionOptionLetter;
+  explanation: string;
+  fingerprint: string;
+  createdAt: string;
+  createdBy: string;
+}
+
+export type StudentQuestionAssignedBy = 'professor' | 'pratica';
+
+export interface StudentQuestionRecord {
+  id: string;
+  questionId: string;
+  studentId: string;
+  assignedBy: StudentQuestionAssignedBy;
+  selectedOption: QuestionOptionLetter | null;
+  isCorrect: boolean | null;
+  answeredAt: string | null;
+  createdAt: string;
+}
+

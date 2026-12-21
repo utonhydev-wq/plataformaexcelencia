@@ -45,6 +45,7 @@ import {
 import { StudentDashboardSkeleton } from '../common/DashboardSkeletons';
 import { ImageLightbox } from '../common/ImageLightbox';
 import { ReportCover2026 } from '../common/ReportCover2026';
+import { StudentQuestionBankView } from './StudentQuestionBankView';
 
 const MONTH_OPTIONS = [
   { value: 'all', label: 'Todo o ciclo 2027' },
@@ -1079,10 +1080,12 @@ export function StudentQuestionsView({ student }: { student: Student }) {
   const totalQ = rows.reduce((a, b) => a + b.totalQuestions, 0);
   const totalC = rows.reduce((a, b) => a + b.correctAnswers, 0);
 
-  return (
-    <div className="space-y-5">
+  const manualBatchesNode = (
+    <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-lg font-bold text-[#0F172A] dark:text-[#F8FAFC]">Minhas Questões</h2>
+        <h3 className="text-sm font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+          Lotes Registrados pelo Professor
+        </h3>
         <span className="font-mono text-sm font-bold text-[#241EA8] dark:text-[#818CF8] tabular-nums">
           {totalC}/{totalQ} acertos ({totalQ > 0 ? Math.round((totalC / totalQ) * 100) : 0}%)
         </span>
@@ -1130,6 +1133,14 @@ export function StudentQuestionsView({ student }: { student: Student }) {
         )}
       </div>
     </div>
+  );
+
+  return (
+    <StudentQuestionBankView
+      student={student}
+      manualBatchesNode={manualBatchesNode}
+      manualBatchesCount={rows.length}
+    />
   );
 }
 

@@ -10,7 +10,15 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { AlertTriangle, Plus, Trash2 } from 'lucide-react';
+import {
+  AlertTriangle,
+  BarChart3,
+  BookOpenCheck,
+  Database,
+  Plus,
+  Sparkles,
+  Trash2,
+} from 'lucide-react';
 import { usePortal } from '../../services/dataStore';
 import type { AttendanceStatus, QuestionLog } from '../../types/academic';
 import { calculateAttendanceStats } from '../../utils/academicMetrics';
@@ -24,6 +32,10 @@ import {
 } from '../common/ChartPrimitives';
 import { RowActionsMenu } from '../common/RowActionsMenu';
 import { SlideOverDrawer } from '../common/SlideOverDrawer';
+import {
+  QuestionBankAdminModule,
+  type QuestionBankAdminSubTab,
+} from './QuestionBankAdminModule';
 
 const INPUT_CLASS =
   'w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-300 dark:border-white/[0.1] bg-white dark:bg-[#1B2436] text-sm text-[#0F172A] dark:text-[#F8FAFC] placeholder:text-slate-400 dark:placeholder:text-slate-500';
@@ -35,6 +47,7 @@ export function QuestionsModule({ selectedStudentId }: { selectedStudentId: stri
   const chartAnim = useChartAnimationProps();
   const defaultSt =
     selectedStudentId !== 'all' ? selectedStudentId : state.students[0]?.id ?? '';
+  const [activeSubTab, setActiveSubTab] = useState<QuestionBankAdminSubTab>('bank');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [studentId, setStudentId] = useState(defaultSt);
@@ -117,26 +130,71 @@ export function QuestionsModule({ selectedStudentId }: { selectedStudentId: stri
   const previewPct = totalQuestions > 0 ? Math.round((correctAnswers / totalQuestions) * 100) : 0;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 min-w-0">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
+        <div className="min-w-0">
           <h2 className="text-xl font-bold tracking-tight text-[#0F172A] dark:text-[#F8FAFC]">
-            Banco e Registro de Questões
+            Banco de Questões ENEM &amp; Gerador IA
           </h2>
           <p className="text-xs text-slate-500 dark:text-[#94A3B8] mt-0.5">
-            Acompanhe volume, acertos por banca e atualização automática do Mapa de Domínio.
+            Gere questões inéditas com IA, importe provas oficiais (2009–2023), envie listas aos alunos e acompanhe lotes.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setDrawerOpen(true)}
-          className="min-h-[44px] px-4 py-2 rounded-xl bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] text-white text-sm font-semibold inline-flex items-center gap-2 ui-interactive cursor-pointer self-start sm:self-auto"
-        >
-          <Plus className="w-4 h-4" />
-          Registrar Questões
-        </button>
+        {activeSubTab === 'logs' && (
+          <button
+            type="button"
+            onClick={() => setDrawerOpen(true)}
+            className="min-h-[44px] px-4 py-2 rounded-xl bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] text-white text-sm font-semibold inline-flex items-center gap-2 ui-interactive cursor-pointer self-start sm:self-auto"
+          >
+            <Plus className="w-4 h-4" />
+            Registrar Questões
+          </button>
+        )}
       </div>
 
+      {/* Sub-abas da seção Questões */}
+      <div
+        role="tablist"
+        aria-label="Seções do Banco de Questões"
+        className="flex flex-wrap items-center gap-2 border-b border-slate-200 dark:border-white/[0.08] pb-3"
+      >
+        {(
+          [
+            { id: 'ai', label: 'Gerar com IA', icon: Sparkles },
+            { id: 'import', label: 'Importar ENEM Oficial', icon: BookOpenCheck },
+            { id: 'bank', label: 'Banco Geral', icon: Database },
+            { id: 'logs', label: 'Lotes & Gráficos', icon: BarChart3 },
+          ] as const
+        ).map((tab) => {
+          const Icon = tab.icon;
+          const isActive = activeSubTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              onClick={() => setActiveSubTab(tab.id)}
+              className={`min-h-[44px] px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center gap-2 cursor-pointer color-transition ${
+                isActive
+                  ? 'bg-[#241EA8] dark:bg-[#3B49DF] text-white'
+                  : 'bg-white dark:bg-[#111827] border border-slate-200 dark:border-white/[0.08] text-slate-600 dark:text-[#94A3B8] hover:text-[#0F172A] dark:hover:text-white'
+              }`}
+            >
+              <Icon className="w-4 h-4 shrink-0" />
+              <span>{tab.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {activeSubTab !== 'logs' ? (
+        <QuestionBankAdminModule
+          selectedStudentId={selectedStudentId}
+          activeTab={activeSubTab}
+        />
+      ) : (
+        <>
       {rows.length === 0 ? (
         <EmptyChartState
           title="Nenhum lote de questões registrado"
@@ -285,6 +343,8 @@ export function QuestionsModule({ selectedStudentId }: { selectedStudentId: stri
           </div>
         )}
       </section>
+        </>
+      )}
 
       {/* Slide-over: Registrar Questões */}
       <SlideOverDrawer

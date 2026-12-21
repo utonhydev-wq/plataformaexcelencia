@@ -130,6 +130,8 @@ export const FIRESTORE_COLLECTIONS = {
   alerts: 'alerts',
   auditLogs: 'audit_logs',
   settings: 'settings',
+  questionBank: 'question_bank',
+  studentQuestions: 'student_questions',
 } as const;
 
 export type FirestoreCollectionName =

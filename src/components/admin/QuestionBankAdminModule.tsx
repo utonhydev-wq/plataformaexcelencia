@@ -1,0 +1,1136 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  BookOpenCheck,
+  CheckCircle2,
+  Database,
+  Download,
+  Loader2,
+  Search,
+  Send,
+  Sparkles,
+  Square,
+  Users,
+} from 'lucide-react';
+import { usePortal } from '../../services/dataStore';
+import {
+  assignQuestionsToStudents,
+  callFetchEnemOfficialBatchApi,
+  callGenerateAiQuestionsApi,
+  deleteQuestionFromBank,
+  fetchExistingSummariesForAi,
+  fetchQuestionBankPage,
+  QUESTION_BANK_PAGE_SIZE,
+  saveEnemOfficialBatchToFirestore,
+  saveQuestionsToBankWithDedup,
+  type QuestionPageCursor,
+} from '../../services/questionBankService';
+import type {
+  QuestionBankArea,
+  QuestionBankDifficulty,
+  QuestionBankItem,
+  QuestionBankSource,
+} from '../../types/academic';
+import {
+  AREA_SUBJECT_SUGGESTIONS,
+  ENEM_OFFICIAL_YEARS,
+  QUESTION_BANK_AREAS,
+  QUESTION_BANK_DIFFICULTIES,
+} from '../../utils/questionBankUtils';
+import { ImageLightbox } from '../common/ImageLightbox';
+import { QuestionCardRenderer } from '../common/QuestionCardRenderer';
+import { SlideOverDrawer } from '../common/SlideOverDrawer';
+
+const INPUT_CLASS =
+  'w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-300 dark:border-white/[0.1] bg-white dark:bg-[#1B2436] text-sm text-[#0F172A] dark:text-[#F8FAFC] placeholder:text-slate-400 dark:placeholder:text-slate-500';
+const CARD_CLASS =
+  'bg-white dark:bg-[#111827] border border-slate-200 dark:border-white/[0.08] rounded-2xl shadow-xs dark:shadow-none';
+
+export type QuestionBankAdminSubTab = 'bank' | 'ai' | 'import' | 'logs';
+
+interface ImportProgressState {
+  running: boolean;
+  label: string;
+  currentCount: number;
+  totalEstimate: number;
+  savedTotal: number;
+  skippedTotal: number;
+  yearsDone: number;
+  yearsTotal: number;
+  error: string | null;
+  completedSummary: string | null;
+}
+
+export function QuestionBankAdminModule({
+  selectedStudentId,
+  activeTab,
+}: {
+  selectedStudentId: string;
+  activeTab: Exclude<QuestionBankAdminSubTab, 'logs'>;
+}) {
+  const { state, notify } = usePortal();
+  const notifyError = useCallback((msg: string) => notify(msg, 'error'), [notify]);
+  const activeStudents = useMemo(
+    () => state.students.filter((s) => s.status === 'active'),
+    [state.students]
+  );
+
+  // Lightbox para imagens oficiais das questões
+  const [lightbox, setLightbox] = useState<{ label: string; dataUrl: string } | null>(null);
+
+  // ========================
+  // 1. BANCO GERAL (PAGINADO)
+  // ========================
+  const [bankArea, setBankArea] = useState<QuestionBankArea | 'all'>('all');
+  const [bankSubject, setBankSubject] = useState<string>('all');
+  const [bankYear, setBankYear] = useState<number | 'all'>('all');
+  const [bankSource, setBankSource] = useState<QuestionBankSource | 'all'>('all');
+  const [bankSearch, setBankSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+
+  const [bankItems, setBankItems] = useState<QuestionBankItem[]>([]);
+  const [bankCursor, setBankCursor] = useState<QuestionPageCursor>(null);
+  const [bankHasMore, setBankHasMore] = useState(false);
+  const [bankLoading, setBankLoading] = useState(false);
+  const [bankLoadingMore, setBankLoadingMore] = useState(false);
+  const [bankError, setBankError] = useState<string | null>(null);
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+
+  // Drawer "Enviar para aluno"
+  const [sendTargetQuestion, setSendTargetQuestion] = useState<QuestionBankItem | null>(null);
+  const [selectedStudentIdsForSend, setSelectedStudentIdsForSend] = useState<string[]>([]);
+  const [sendingToStudents, setSendingToStudents] = useState(false);
+
+  // ========================
+  // 2. GERAR COM IA (GEMINI)
+  // ========================
+  const [aiArea, setAiArea] = useState<QuestionBankArea>('Natureza');
+  const [aiSubject, setAiSubject] = useState<string>('Física');
+  const [aiTopic, setAiTopic] = useState<string>('');
+  const [aiDifficulty, setAiDifficulty] = useState<QuestionBankDifficulty>('Média');
+  const [aiQuantity, setAiQuantity] = useState<number>(3);
+  const [aiAssignMode, setAiAssignMode] = useState<'bank_only' | 'assign_student'>('bank_only');
+  const [aiTargetStudentId, setAiTargetStudentId] = useState<string>(
+    selectedStudentId !== 'all' ? selectedStudentId : activeStudents[0]?.id ?? ''
+  );
+  const [aiGenerating, setAiGenerating] = useState(false);
+  const [aiGeneratedPreview, setAiGeneratedPreview] = useState<QuestionBankItem[]>([]);
+  const [aiResultInfo, setAiResultInfo] = useState<string | null>(null);
+  const [aiError, setAiError] = useState<string | null>(null);
+
+  // ========================
+  // 3. IMPORTAR ENEM OFICIAL
+  // ========================
+  const [importYear, setImportYear] = useState<number>(2023);
+  const importAbortRef = useRef<AbortController | null>(null);
+  const importCancelFlagRef = useRef(false);
+  const [importProgress, setImportProgress] = useState<ImportProgressState>({
+    running: false,
+    label: '',
+    currentCount: 0,
+    totalEstimate: 180,
+    savedTotal: 0,
+    skippedTotal: 0,
+    yearsDone: 0,
+    yearsTotal: 1,
+    error: null,
+    completedSummary: null,
+  });
+
+  // Debounce da busca no Banco Geral para não disparar leituras a cada tecla
+  useEffect(() => {
+    const t = window.setTimeout(() => setDebouncedSearch(bankSearch.trim()), 320);
+    return () => window.clearTimeout(t);
+  }, [bankSearch]);
+
+  // Mantém seleção de aluno sincronizada com filtro global do topo
+  useEffect(() => {
+    if (selectedStudentId !== 'all') {
+      setAiTargetStudentId(selectedStudentId);
+    } else if (!aiTargetStudentId && activeStudents[0]?.id) {
+      setAiTargetStudentId(activeStudents[0].id);
+    }
+  }, [selectedStudentId, activeStudents, aiTargetStudentId]);
+
+  // Disciplinas sugeridas por área no gerador e filtro
+  const aiSubjectOptions = useMemo(() => {
+    const base = AREA_SUBJECT_SUGGESTIONS[aiArea] ?? [];
+    const fromCurriculum = state.subjects
+      .filter((s) => {
+        if (aiArea === 'Linguagens') return s.area === 'Linguagens';
+        if (aiArea === 'Humanas') return s.area === 'Ciências Humanas';
+        if (aiArea === 'Natureza') return s.area === 'Ciências da Natureza';
+        return s.area === 'Matemática';
+      })
+      .map((s) => s.name);
+    return Array.from(new Set([...base, ...fromCurriculum]));
+  }, [aiArea, state.subjects]);
+
+  const bankSubjectOptions = useMemo(() => {
+    if (bankArea !== 'all') {
+      return AREA_SUBJECT_SUGGESTIONS[bankArea];
+    }
+    return Array.from(
+      new Set([
+        ...AREA_SUBJECT_SUGGESTIONS.Linguagens,
+        ...AREA_SUBJECT_SUGGESTIONS.Humanas,
+        ...AREA_SUBJECT_SUGGESTIONS.Natureza,
+        ...AREA_SUBJECT_SUGGESTIONS.Matemática,
+      ])
+    );
+  }, [bankArea]);
+
+  const loadBankFirstPage = useCallback(async () => {
+    setBankLoading(true);
+    setBankError(null);
+    const res = await fetchQuestionBankPage({
+      filters: {
+        area: bankArea,
+        subject: bankSubject,
+        examYear: bankYear,
+        source: bankSource,
+        search: debouncedSearch,
+      },
+      cursor: null,
+      pageSize: QUESTION_BANK_PAGE_SIZE,
+    });
+    if (res.error) {
+      setBankError(res.error);
+    }
+    setBankItems(res.items);
+    setBankCursor(res.nextCursor);
+    setBankHasMore(res.hasMore);
+    setBankLoading(false);
+  }, [bankArea, bankSubject, bankYear, bankSource, debouncedSearch]);
+
+  // Carrega sob demanda SOMENTE quando a aba "Banco Geral" está ativa
+  useEffect(() => {
+    if (activeTab !== 'bank') return;
+    void loadBankFirstPage();
+  }, [activeTab, loadBankFirstPage]);
+
+  const handleLoadMore = async () => {
+    if (!bankHasMore || bankLoadingMore || bankCursor === null) return;
+    setBankLoadingMore(true);
+    const res = await fetchQuestionBankPage({
+      filters: {
+        area: bankArea,
+        subject: bankSubject,
+        examYear: bankYear,
+        source: bankSource,
+        search: debouncedSearch,
+      },
+      cursor: bankCursor,
+      pageSize: QUESTION_BANK_PAGE_SIZE,
+    });
+    if (res.error) {
+      notifyError(res.error);
+    } else {
+      setBankItems((prev) => {
+        const seen = new Set(prev.map((p) => p.id));
+        const appended = res.items.filter((i) => !seen.has(i.id));
+        return [...prev, ...appended];
+      });
+      setBankCursor(res.nextCursor);
+      setBankHasMore(res.hasMore);
+    }
+    setBankLoadingMore(false);
+  };
+
+  const handleOpenSendDrawer = (question: QuestionBankItem) => {
+    setSendTargetQuestion(question);
+    setSelectedStudentIdsForSend(
+      selectedStudentId !== 'all'
+        ? [selectedStudentId]
+        : activeStudents[0]?.id
+          ? [activeStudents[0].id]
+          : []
+    );
+  };
+
+  const toggleStudentSelection = (id: string) => {
+    setSelectedStudentIdsForSend((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const handleConfirmSendToStudents = async () => {
+    if (!sendTargetQuestion || selectedStudentIdsForSend.length === 0) return;
+    setSendingToStudents(true);
+    const resolvedStudentUids = selectedStudentIdsForSend.map((id) => {
+      const st = state.students.find((s) => s.id === id);
+      return st?.authUid || id;
+    });
+    const result = await assignQuestionsToStudents({
+      questionIds: [sendTargetQuestion.id],
+      studentIds: resolvedStudentUids,
+    });
+    setSendingToStudents(false);
+    if (result.error) {
+      notifyError(result.error);
+      return;
+    }
+    if (result.assignedCount > 0) {
+      notify(
+        `Questão enviada para ${result.assignedCount} aluno(s)${
+          result.skippedCount > 0 ? ` (${result.skippedCount} já possuía)` : ''
+        }.`
+      );
+    } else {
+      notify('O(s) aluno(s) selecionado(s) já possuem esta questão na lista ou histórico.', 'warning');
+    }
+    setSendTargetQuestion(null);
+  };
+
+  const handleDeleteQuestion = async (question: QuestionBankItem) => {
+    const res = await deleteQuestionFromBank(question.id);
+    if (!res.ok) {
+      notifyError(res.error || 'Falha ao excluir questão.');
+      return;
+    }
+    setBankItems((prev) => prev.filter((q) => q.id !== question.id));
+    setAiGeneratedPreview((prev) => prev.filter((q) => q.id !== question.id));
+    notify('Questão removida do Banco Geral.');
+  };
+
+  // ========================
+  // Handler: Gerar com IA
+  // ========================
+  const handleGenerateAi = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (aiGenerating) return;
+    const cleanTopic = aiTopic.trim();
+    if (!cleanTopic) {
+      setAiError('Informe o assunto específico para gerar questões inéditas de alta qualidade.');
+      return;
+    }
+
+    setAiGenerating(true);
+    setAiError(null);
+    setAiResultInfo(null);
+
+    // 1. Consulta até 25 resumos existentes da área (sem PII) para evitar repetição
+    const { summaries, fingerprints } = await fetchExistingSummariesForAi({
+      area: aiArea,
+      subject: aiSubject,
+    });
+
+    // 2. Chama rota serverless /api/generate-questions (mode: 'ia_enem')
+    const apiRes = await callGenerateAiQuestionsApi({
+      area: aiArea,
+      subject: aiSubject,
+      topic: cleanTopic,
+      difficulty: aiDifficulty,
+      quantity: aiQuantity,
+      existingSummaries: summaries,
+      existingFingerprints: fingerprints,
+    });
+
+    if (apiRes.ok === false) {
+      setAiGenerating(false);
+      setAiError(apiRes.error);
+      notifyError(apiRes.error);
+      return;
+    }
+
+    // 3. Verifica anti-duplicação no Firestore e grava no question_bank
+    const saveRes = await saveQuestionsToBankWithDedup(apiRes.questions);
+    if (saveRes.error) {
+      setAiGenerating(false);
+      setAiError(saveRes.error);
+      notifyError(saveRes.error);
+      return;
+    }
+
+    // 4. Se solicitado, atribui imediatamente ao aluno selecionado
+    let assignMsg = '';
+    if (aiAssignMode === 'assign_student' && aiTargetStudentId && saveRes.saved.length > 0) {
+      const targetStudent = state.students.find((s) => s.id === aiTargetStudentId);
+      const targetUid = targetStudent?.authUid || aiTargetStudentId;
+      const assignRes = await assignQuestionsToStudents({
+        questionIds: saveRes.saved.map((q) => q.id),
+        studentIds: [targetUid],
+      });
+      if (assignRes.error) {
+        notifyError(assignRes.error);
+      } else {
+        const stName = (targetStudent?.fullName ?? 'aluno').replace(' (Demo)', '');
+        assignMsg = ` e atribuída(s) para ${stName}`;
+      }
+    }
+
+    setAiGeneratedPreview(saveRes.saved);
+    const info = `${saveRes.saved.length} questão(ões) inédita(s) salva(s) no Banco Geral${assignMsg}${
+      saveRes.skippedCount > 0 ? ` (${saveRes.skippedCount} duplicada(s) ignorada(s))` : ''
+    }.`;
+    setAiResultInfo(info);
+    notify(info);
+    setAiGenerating(false);
+  };
+
+  // ========================
+  // Handler: Importar ENEM Oficial (lotes sequenciais de 50)
+  // ========================
+  const runEnemImportForYears = async (years: number[]) => {
+    if (importProgress.running) return;
+    importCancelFlagRef.current = false;
+    const controller = new AbortController();
+    importAbortRef.current = controller;
+
+    let grandSaved = 0;
+    let grandSkipped = 0;
+    let yearsCompleted = 0;
+
+    setImportProgress({
+      running: true,
+      label: `Iniciando importação ENEM ${years[0]}...`,
+      currentCount: 0,
+      totalEstimate: years.length * 180,
+      savedTotal: 0,
+      skippedTotal: 0,
+      yearsDone: 0,
+      yearsTotal: years.length,
+      error: null,
+      completedSummary: null,
+    });
+
+    for (const year of years) {
+      if (importCancelFlagRef.current) break;
+      let offset = 1;
+      let yearTotal = 180;
+      let yearProcessed = 0;
+      let hasMore = true;
+
+      while (hasMore && !importCancelFlagRef.current) {
+        setImportProgress((prev) => ({
+          ...prev,
+          label: `Importando ENEM ${year}: ${Math.min(yearProcessed, yearTotal)}/${yearTotal} questões...`,
+          currentCount: yearsCompleted * 180 + Math.min(yearProcessed, yearTotal),
+        }));
+
+        const batchRes = await callFetchEnemOfficialBatchApi({
+          year,
+          limit: 50,
+          offset,
+          signal: controller.signal,
+        });
+
+        if (batchRes.ok === false) {
+          if (batchRes.aborted || importCancelFlagRef.current) {
+            break;
+          }
+          setImportProgress((prev) => ({
+            ...prev,
+            running: false,
+            error: batchRes.error,
+          }));
+          notifyError(batchRes.error);
+          return;
+        }
+
+        yearTotal = Math.max(batchRes.metadata.total || 180, 1);
+        const saveRes = await saveEnemOfficialBatchToFirestore(batchRes.questions);
+        if (saveRes.error) {
+          setImportProgress((prev) => ({
+            ...prev,
+            running: false,
+            error: saveRes.error || 'Falha ao gravar no Firestore.',
+          }));
+          notifyError(saveRes.error);
+          return;
+        }
+
+        grandSaved += saveRes.savedCount;
+        grandSkipped += saveRes.skippedCount;
+        yearProcessed += batchRes.questions.length;
+
+        setImportProgress((prev) => ({
+          ...prev,
+          label: `Importando ENEM ${year}: ${Math.min(yearProcessed, yearTotal)}/${yearTotal} questões...`,
+          currentCount: yearsCompleted * 180 + Math.min(yearProcessed, yearTotal),
+          totalEstimate: years.length === 1 ? yearTotal : years.length * 180,
+          savedTotal: grandSaved,
+          skippedTotal: grandSkipped,
+        }));
+
+        hasMore = batchRes.metadata.hasMore && batchRes.questions.length > 0;
+        offset = batchRes.metadata.nextOffset;
+      }
+
+      if (!importCancelFlagRef.current) {
+        yearsCompleted++;
+      }
+    }
+
+    const cancelled = importCancelFlagRef.current;
+    const summary = cancelled
+      ? `Importação cancelada. ${grandSaved} nova(s) questão(ões) salva(s) e ${grandSkipped} já existente(s) ignorada(s).`
+      : `Importação concluída: ${grandSaved} nova(s) questão(ões) salva(s) e ${grandSkipped} já existente(s) ignorada(s).`;
+
+    setImportProgress((prev) => ({
+      ...prev,
+      running: false,
+      label: cancelled ? 'Importação interrompida' : 'Importação finalizada',
+      currentCount: cancelled ? prev.currentCount : prev.totalEstimate,
+      yearsDone: yearsCompleted,
+      completedSummary: summary,
+    }));
+    notify(summary, cancelled ? 'warning' : 'success');
+  };
+
+  const handleCancelImport = () => {
+    importCancelFlagRef.current = true;
+    importAbortRef.current?.abort();
+  };
+
+  const progressRatio =
+    importProgress.totalEstimate > 0
+      ? Math.min(1, Math.max(0, importProgress.currentCount / importProgress.totalEstimate))
+      : 0;
+
+  return (
+    <div className="space-y-5 min-w-0">
+      {/* ================================================================= */}
+      {/* SUB-ABA 1: GERAR COM IA (GEMINI)                                  */}
+      {/* ================================================================= */}
+      {activeTab === 'ai' && (
+        <div className="space-y-5 min-w-0">
+          <form onSubmit={handleGenerateAi} className={`${CARD_CLASS} p-4 sm:p-6 space-y-5 min-w-0`}>
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-indigo-50 dark:bg-[#3B49DF]/20 text-[#241EA8] dark:text-[#A5B4FC] flex items-center justify-center shrink-0">
+                <Sparkles className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-base font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                  Gerador de Questões Inéditas no Padrão ENEM
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-[#94A3B8] mt-0.5 leading-relaxed">
+                  Geração segura via servidor com assinatura SHA-256 anti-duplicação e consulta prévia ao banco para criar contextos 100% originais. Nenhum dado pessoal de aluno é enviado à IA.
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              <div className="min-w-0">
+                <label
+                  htmlFor="ai-area"
+                  className="block text-xs font-medium text-slate-600 dark:text-[#94A3B8] mb-1.5"
+                >
+                  Área do Conhecimento
+                </label>
+                <select
+                  id="ai-area"
+                  value={aiArea}
+                  onChange={(e) => {
+                    const nextArea = e.target.value as QuestionBankArea;
+                    setAiArea(nextArea);
+                    setAiSubject(AREA_SUBJECT_SUGGESTIONS[nextArea][0] ?? nextArea);
+                  }}
+                  className={INPUT_CLASS}
+                >
+                  {QUESTION_BANK_AREAS.map((area) => (
+                    <option key={area} value={area}>
+                      {area}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="min-w-0">
+                <label
+                  htmlFor="ai-subject"
+                  className="block text-xs font-medium text-slate-600 dark:text-[#94A3B8] mb-1.5"
+                >
+                  Disciplina
+                </label>
+                <select
+                  id="ai-subject"
+                  value={aiSubject}
+                  onChange={(e) => setAiSubject(e.target.value)}
+                  className={INPUT_CLASS}
+                >
+                  {aiSubjectOptions.map((sub) => (
+                    <option key={sub} value={sub}>
+                      {sub}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="min-w-0">
+                <label
+                  htmlFor="ai-difficulty"
+                  className="block text-xs font-medium text-slate-600 dark:text-[#94A3B8] mb-1.5"
+                >
+                  Dificuldade
+                </label>
+                <select
+                  id="ai-difficulty"
+                  value={aiDifficulty}
+                  onChange={(e) => setAiDifficulty(e.target.value as QuestionBankDifficulty)}
+                  className={INPUT_CLASS}
+                >
+                  {QUESTION_BANK_DIFFICULTIES.map((diff) => (
+                    <option key={diff} value={diff}>
+                      {diff}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="sm:col-span-2 min-w-0">
+                <label
+                  htmlFor="ai-topic"
+                  className="block text-xs font-medium text-slate-600 dark:text-[#94A3B8] mb-1.5"
+                >
+                  Assunto / Habilidade ENEM *
+                </label>
+                <input
+                  id="ai-topic"
+                  type="text"
+                  required
+                  value={aiTopic}
+                  onChange={(e) => setAiTopic(e.target.value)}
+                  placeholder="Ex.: Eletrodinâmica e circuitos residenciais, Revolução Industrial, Funções..."
+                  className={INPUT_CLASS}
+                />
+              </div>
+
+              <div className="min-w-0">
+                <label
+                  htmlFor="ai-qty"
+                  className="block text-xs font-medium text-slate-600 dark:text-[#94A3B8] mb-1.5"
+                >
+                  Quantidade (1 a 10)
+                </label>
+                <input
+                  id="ai-qty"
+                  type="number"
+                  min={1}
+                  max={10}
+                  value={aiQuantity}
+                  onChange={(e) =>
+                    setAiQuantity(Math.min(10, Math.max(1, Number(e.target.value) || 1)))
+                  }
+                  className={INPUT_CLASS}
+                />
+              </div>
+            </div>
+
+            {/* Destino: Banco Geral ou Atribuir imediatamente a um aluno */}
+            <div className="rounded-xl border border-slate-200 dark:border-white/[0.08] bg-slate-50/70 dark:bg-[#0B1220] p-4 space-y-3">
+              <div className="text-xs font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
+                Destino das questões geradas
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setAiAssignMode('bank_only')}
+                  className={`min-h-[44px] px-3.5 py-2.5 rounded-xl border text-left text-xs font-semibold flex items-center gap-2.5 cursor-pointer color-transition ${
+                    aiAssignMode === 'bank_only'
+                      ? 'border-[#241EA8] dark:border-[#3B49DF] bg-indigo-50/80 dark:bg-[#3B49DF]/20 text-[#241EA8] dark:text-[#C7D2FE]'
+                      : 'border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#111827] text-slate-600 dark:text-[#94A3B8]'
+                  }`}
+                >
+                  <Database className="w-4 h-4 shrink-0" />
+                  <span>Salvar apenas no Banco Geral</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setAiAssignMode('assign_student')}
+                  className={`min-h-[44px] px-3.5 py-2.5 rounded-xl border text-left text-xs font-semibold flex items-center gap-2.5 cursor-pointer color-transition ${
+                    aiAssignMode === 'assign_student'
+                      ? 'border-[#241EA8] dark:border-[#3B49DF] bg-indigo-50/80 dark:bg-[#3B49DF]/20 text-[#241EA8] dark:text-[#C7D2FE]'
+                      : 'border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#111827] text-slate-600 dark:text-[#94A3B8]'
+                  }`}
+                >
+                  <Users className="w-4 h-4 shrink-0" />
+                  <span>Atribuir imediatamente a um aluno específico</span>
+                </button>
+              </div>
+
+              {aiAssignMode === 'assign_student' && (
+                <div className="pt-1">
+                  <label
+                    htmlFor="ai-student-select"
+                    className="block text-xs text-slate-500 dark:text-[#94A3B8] mb-1.5"
+                  >
+                    Aluno destinatário (receberá na aba &ldquo;Para Responder&rdquo;)
+                  </label>
+                  <select
+                    id="ai-student-select"
+                    value={aiTargetStudentId}
+                    onChange={(e) => setAiTargetStudentId(e.target.value)}
+                    className={INPUT_CLASS}
+                  >
+                    {activeStudents.length === 0 ? (
+                      <option value="">Nenhum aluno ativo cadastrado</option>
+                    ) : (
+                      activeStudents.map((st) => (
+                        <option key={st.id} value={st.id}>
+                          {st.fullName.replace(' (Demo)', '')} ({st.studentCode})
+                        </option>
+                      ))
+                    )}
+                  </select>
+                </div>
+              )}
+            </div>
+
+            {aiError && (
+              <div
+                role="alert"
+                className="rounded-xl border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 px-4 py-3 text-xs text-rose-700 dark:text-rose-200"
+              >
+                {aiError}
+              </div>
+            )}
+
+            {aiResultInfo && (
+              <div
+                role="status"
+                className="rounded-xl border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 px-4 py-3 text-xs font-medium text-emerald-800 dark:text-emerald-200 flex items-center gap-2"
+              >
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>{aiResultInfo}</span>
+              </div>
+            )}
+
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={aiGenerating}
+                className="w-full sm:w-auto min-h-[44px] px-5 py-2.5 rounded-xl bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 ui-interactive cursor-pointer"
+              >
+                {aiGenerating ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Gerando {aiQuantity} questão(ões) inéditas...</span>
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="w-4 h-4" />
+                    <span>Gerar {aiQuantity} Questão(ões) ENEM com IA</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </form>
+
+          {aiGeneratedPreview.length > 0 && (
+            <div className="space-y-4">
+              <h4 className="text-sm font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                Questões recém-geradas ({aiGeneratedPreview.length})
+              </h4>
+              {aiGeneratedPreview.map((q) => (
+                <QuestionCardRenderer
+                  key={q.id}
+                  question={q}
+                  mode="admin"
+                  onOpenImage={setLightbox}
+                  onSendToStudent={handleOpenSendDrawer}
+                  onDeleteQuestion={handleDeleteQuestion}
+                  menuOpen={openMenuId === q.id}
+                  onToggleMenu={() => setOpenMenuId((prev) => (prev === q.id ? null : q.id))}
+                  onCloseMenu={() => setOpenMenuId(null)}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ================================================================= */}
+      {/* SUB-ABA 2: IMPORTAR ENEM OFICIAL (2009–2023)                      */}
+      {/* ================================================================= */}
+      {activeTab === 'import' && (
+        <div className={`${CARD_CLASS} p-4 sm:p-6 space-y-5 min-w-0`}>
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-indigo-50 dark:bg-[#3B49DF]/20 text-[#241EA8] dark:text-[#A5B4FC] flex items-center justify-center shrink-0">
+              <BookOpenCheck className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <h3 className="text-base font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                Importador de Provas Oficiais do ENEM (2009–2023)
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-[#94A3B8] mt-0.5 leading-relaxed">
+                Busca as provas oficiais em lotes sequenciais de 50 questões pelo servidor (sem CORS e sem timeout), salvando no Firestore com ID único <span className="font-mono">enem-{'{ano}'}-{'{numero}'}</span> para ignorar questões já importadas sem duplicar.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
+            <div className="md:col-span-4 min-w-0">
+              <label
+                htmlFor="enem-import-year"
+                className="block text-xs font-medium text-slate-600 dark:text-[#94A3B8] mb-1.5"
+              >
+                Ano da Prova do ENEM
+              </label>
+              <select
+                id="enem-import-year"
+                value={importYear}
+                disabled={importProgress.running}
+                onChange={(e) => setImportYear(Number(e.target.value))}
+                className={INPUT_CLASS}
+              >
+                {ENEM_OFFICIAL_YEARS.map((y) => (
+                  <option key={y} value={y}>
+                    ENEM {y}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="md:col-span-8 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+              <button
+                type="button"
+                disabled={importProgress.running}
+                onClick={() => void runEnemImportForYears([importYear])}
+                className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 ui-interactive cursor-pointer"
+              >
+                <Download className="w-4 h-4 shrink-0" />
+                <span>Importar Prova Completa (180 questões)</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={importProgress.running}
+                onClick={() => void runEnemImportForYears([...ENEM_OFFICIAL_YEARS])}
+                className="min-h-[44px] px-4 py-2.5 rounded-xl border border-slate-300 dark:border-white/[0.12] bg-white hover:bg-slate-50 dark:bg-[#1B2436] dark:hover:bg-[#232F46] disabled:opacity-60 text-sm font-semibold text-[#0F172A] dark:text-[#F8FAFC] inline-flex items-center justify-center gap-2 ui-press cursor-pointer"
+              >
+                <Database className="w-4 h-4 shrink-0 text-[#241EA8] dark:text-[#818CF8]" />
+                <span>Importar Todos os Anos (2009–2023)</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Barra de progresso GPU (transform: scaleX) + status ao vivo + botão Cancelar */}
+          {(importProgress.running || importProgress.completedSummary || importProgress.error) && (
+            <div className="rounded-xl border border-slate-200 dark:border-white/[0.08] bg-slate-50 dark:bg-[#0B1220] p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  {importProgress.running ? (
+                    <Loader2 className="w-4 h-4 animate-spin text-[#241EA8] dark:text-[#818CF8] shrink-0" />
+                  ) : (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  )}
+                  <span className="text-xs sm:text-sm font-semibold text-[#0F172A] dark:text-[#F8FAFC] truncate">
+                    {importProgress.label}
+                  </span>
+                </div>
+
+                {importProgress.running && (
+                  <button
+                    type="button"
+                    onClick={handleCancelImport}
+                    className="min-h-[38px] px-3 py-1.5 rounded-lg border border-rose-300 dark:border-rose-500/40 bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/15 dark:hover:bg-rose-500/25 text-rose-700 dark:text-rose-200 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Square className="w-3.5 h-3.5" />
+                    <span>Cancelar</span>
+                  </button>
+                )}
+              </div>
+
+              <div
+                className="h-2.5 w-full rounded-full bg-slate-200 dark:bg-white/[0.08] overflow-hidden"
+                role="progressbar"
+                aria-valuenow={Math.round(progressRatio * 100)}
+                aria-valuemin={0}
+                aria-valuemax={100}
+              >
+                <div
+                  className="h-full w-full origin-left rounded-full bg-[#241EA8] dark:bg-[#3B49DF] transition-transform duration-300 ease-out"
+                  style={{ transform: `scaleX(${progressRatio})` }}
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-[#94A3B8] font-mono tabular-nums">
+                <span>
+                  Novas salvas: <strong className="text-emerald-600 dark:text-emerald-400">{importProgress.savedTotal}</strong> · Ignoradas (já no banco): <strong>{importProgress.skippedTotal}</strong>
+                </span>
+                <span>{Math.round(progressRatio * 100)}%</span>
+              </div>
+
+              {importProgress.error && (
+                <div
+                  role="alert"
+                  className="rounded-lg border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-200"
+                >
+                  {importProgress.error}
+                </div>
+              )}
+
+              {importProgress.completedSummary && !importProgress.running && (
+                <div className="text-xs font-medium text-emerald-700 dark:text-emerald-300">
+                  {importProgress.completedSummary}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ================================================================= */}
+      {/* SUB-ABA 3: BANCO GERAL (FILTROS + PAGINAÇÃO 15/PÁGINA)            */}
+      {/* ================================================================= */}
+      {activeTab === 'bank' && (
+        <div className="space-y-5 min-w-0">
+          <div className={`${CARD_CLASS} p-4 sm:p-5 space-y-3 min-w-0`}>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+              <div className="sm:col-span-2 lg:col-span-1 relative min-w-0">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="search"
+                  aria-label="Buscar questões no banco"
+                  value={bankSearch}
+                  onChange={(e) => setBankSearch(e.target.value)}
+                  placeholder="Buscar assunto ou trecho..."
+                  className={`${INPUT_CLASS} pl-9`}
+                />
+              </div>
+
+              <select
+                aria-label="Filtrar por Área"
+                value={bankArea}
+                onChange={(e) => {
+                  setBankArea(e.target.value as QuestionBankArea | 'all');
+                  setBankSubject('all');
+                }}
+                className={INPUT_CLASS}
+              >
+                <option value="all">Todas as áreas</option>
+                {QUESTION_BANK_AREAS.map((area) => (
+                  <option key={area} value={area}>
+                    {area}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                aria-label="Filtrar por Disciplina"
+                value={bankSubject}
+                onChange={(e) => setBankSubject(e.target.value)}
+                className={INPUT_CLASS}
+              >
+                <option value="all">Todas as disciplinas</option>
+                {bankSubjectOptions.map((sub) => (
+                  <option key={sub} value={sub}>
+                    {sub}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                aria-label="Filtrar por Ano do ENEM"
+                value={bankYear === 'all' ? 'all' : String(bankYear)}
+                onChange={(e) =>
+                  setBankYear(e.target.value === 'all' ? 'all' : Number(e.target.value))
+                }
+                className={INPUT_CLASS}
+              >
+                <option value="all">Todos os anos</option>
+                {ENEM_OFFICIAL_YEARS.map((y) => (
+                  <option key={y} value={String(y)}>
+                    ENEM {y}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                aria-label="Filtrar por Origem"
+                value={bankSource}
+                onChange={(e) => setBankSource(e.target.value as QuestionBankSource | 'all')}
+                className={INPUT_CLASS}
+              >
+                <option value="all">Todas as origens</option>
+                <option value="enem_oficial">ENEM Oficial</option>
+                <option value="ia_enem">IA Inédita</option>
+              </select>
+            </div>
+          </div>
+
+          {bankError && (
+            <div
+              role="alert"
+              className="rounded-2xl border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 p-4 text-xs text-rose-700 dark:text-rose-200"
+            >
+              {bankError}
+            </div>
+          )}
+
+          {bankLoading ? (
+            <div className={`${CARD_CLASS} p-10 flex items-center justify-center gap-2.5 text-sm text-slate-500 dark:text-[#94A3B8]`}>
+              <Loader2 className="w-5 h-5 animate-spin text-[#241EA8] dark:text-[#818CF8]" />
+              <span>Carregando questões sob demanda...</span>
+            </div>
+          ) : bankItems.length === 0 ? (
+            <div className={`${CARD_CLASS} p-10 text-center space-y-2`}>
+              <p className="text-sm font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
+                Nenhuma questão encontrada para os filtros selecionados.
+              </p>
+              <p className="text-xs text-slate-500 dark:text-[#94A3B8]">
+                Gere questões inéditas na aba &ldquo;Gerar com IA&rdquo; ou importe provas oficiais na aba &ldquo;Importar ENEM Oficial&rdquo;.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-4 min-w-0">
+              <div className="text-xs text-slate-500 dark:text-[#94A3B8]">
+                Exibindo <strong className="text-[#0F172A] dark:text-[#F8FAFC]">{bankItems.length}</strong> questão(ões) carregada(s)
+              </div>
+
+              {bankItems.map((q) => (
+                <QuestionCardRenderer
+                  key={q.id}
+                  question={q}
+                  mode="admin"
+                  onOpenImage={setLightbox}
+                  onSendToStudent={handleOpenSendDrawer}
+                  onDeleteQuestion={handleDeleteQuestion}
+                  menuOpen={openMenuId === q.id}
+                  onToggleMenu={() => setOpenMenuId((prev) => (prev === q.id ? null : q.id))}
+                  onCloseMenu={() => setOpenMenuId(null)}
+                />
+              ))}
+
+              {bankHasMore && (
+                <div className="flex justify-center pt-2">
+                  <button
+                    type="button"
+                    disabled={bankLoadingMore}
+                    onClick={() => void handleLoadMore()}
+                    className="min-h-[44px] px-5 py-2.5 rounded-xl border border-slate-300 dark:border-white/[0.12] bg-white hover:bg-slate-50 dark:bg-[#111827] dark:hover:bg-[#1B2436] text-sm font-semibold text-[#0F172A] dark:text-[#F8FAFC] inline-flex items-center gap-2 ui-press cursor-pointer"
+                  >
+                    {bankLoadingMore ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <span>Carregando mais...</span>
+                      </>
+                    ) : (
+                      <span>Carregar mais ({QUESTION_BANK_PAGE_SIZE})</span>
+                    )}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Drawer: Enviar questão para aluno(s) */}
+      <SlideOverDrawer
+        open={Boolean(sendTargetQuestion)}
+        onClose={() => setSendTargetQuestion(null)}
+        title="Enviar Questão para Aluno"
+        subtitle="A questão aparecerá na aba 'Para Responder' dos alunos selecionados."
+        footer={
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setSendTargetQuestion(null)}
+              className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] text-sm font-medium cursor-pointer"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              disabled={selectedStudentIdsForSend.length === 0 || sendingToStudents}
+              onClick={() => void handleConfirmSendToStudents()}
+              className="min-h-[44px] px-5 py-2 rounded-xl bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] disabled:opacity-50 text-white text-sm font-semibold inline-flex items-center gap-2 cursor-pointer"
+            >
+              {sendingToStudents ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Enviando...</span>
+                </>
+              ) : (
+                <>
+                  <Send className="w-4 h-4" />
+                  <span>Enviar ({selectedStudentIdsForSend.length})</span>
+                </>
+              )}
+            </button>
+          </div>
+        }
+      >
+        {sendTargetQuestion && (
+          <div className="space-y-4">
+            <div className="rounded-xl bg-slate-50 dark:bg-[#0B1220] border border-slate-200 dark:border-white/[0.08] p-3.5 space-y-1">
+              <div className="text-xs font-semibold text-[#241EA8] dark:text-[#A5B4FC]">
+                {sendTargetQuestion.area} · {sendTargetQuestion.subject}
+                {sendTargetQuestion.examYear ? ` · ENEM ${sendTargetQuestion.examYear}` : ''}
+              </div>
+              <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-3">
+                {sendTargetQuestion.statement}
+              </p>
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
+                  Selecione os alunos ativos
+                </span>
+                {activeStudents.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSelectedStudentIdsForSend(
+                        selectedStudentIdsForSend.length === activeStudents.length
+                          ? []
+                          : activeStudents.map((s) => s.id)
+                      )
+                    }
+                    className="text-xs font-semibold text-[#241EA8] dark:text-[#818CF8] cursor-pointer"
+                  >
+                    {selectedStudentIdsForSend.length === activeStudents.length
+                      ? 'Limpar seleção'
+                      : 'Selecionar todos'}
+                  </button>
+                )}
+              </div>
+
+              {activeStudents.length === 0 ? (
+                <p className="text-xs text-slate-500 dark:text-[#94A3B8]">
+                  Nenhum aluno ativo cadastrado no portal.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {activeStudents.map((st) => {
+                    const checked = selectedStudentIdsForSend.includes(st.id);
+                    return (
+                      <label
+                        key={st.id}
+                        className={`min-h-[44px] px-3.5 py-2.5 rounded-xl border flex items-center justify-between gap-3 cursor-pointer color-transition ${
+                          checked
+                            ? 'border-[#241EA8] dark:border-[#3B49DF] bg-indigo-50/70 dark:bg-[#3B49DF]/15'
+                            : 'border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#1B2436]/40'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="text-sm font-semibold text-[#0F172A] dark:text-[#F8FAFC] truncate">
+                            {st.fullName.replace(' (Demo)', '')}
+                          </div>
+                          <div className="text-xs font-mono text-slate-500 dark:text-[#94A3B8]">
+                            {st.studentCode}
+                          </div>
+                        </div>
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleStudentSelection(st.id)}
+                          className="w-4 h-4 accent-[#241EA8] dark:accent-[#3B49DF] shrink-0"
+                        />
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </SlideOverDrawer>
+
+      <ImageLightbox image={lightbox} onClose={() => setLightbox(null)} />
+    </div>
+  );
+}

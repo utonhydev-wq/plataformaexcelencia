@@ -241,6 +241,68 @@ service cloud.firestore {
       allow write: if isAdmin() && isValidId(settingId);
     }
 
+    // ------------------------------------------------------------------------
+    // Banco de Questões ENEM compartilhado (leitura sob demanda p/ autenticados)
+    // ------------------------------------------------------------------------
+    match /question_bank/{questionId} {
+      allow read: if isSignedIn();
+      allow create, update: if isAdmin()
+        && isValidId(questionId)
+        && request.resource.data.source in ['enem_oficial', 'ia_enem']
+        && request.resource.data.area in ['Linguagens', 'Humanas', 'Natureza', 'Matemática']
+        && request.resource.data.difficulty in ['Fácil', 'Média', 'Difícil']
+        && request.resource.data.correctOption in ['A', 'B', 'C', 'D', 'E']
+        && request.resource.data.statement is string
+        && request.resource.data.statement.size() > 0
+        && request.resource.data.statement.size() <= 8000
+        && request.resource.data.options is list
+        && request.resource.data.options.size() == 5
+        && request.resource.data.fingerprint is string
+        && request.resource.data.fingerprint.size() >= 4
+        && request.resource.data.fingerprint.size() <= 128;
+      allow delete: if isAdmin() && isValidId(questionId);
+    }
+
+    // ------------------------------------------------------------------------
+    // Histórico e listas de questões por aluno (studentId == authUid do aluno)
+    // ------------------------------------------------------------------------
+    match /student_questions/{recordId} {
+      allow read: if isAdmin()
+        || (isSignedIn() && resource.data.studentId == request.auth.uid);
+
+      allow create: if isValidId(recordId)
+        && request.resource.data.questionId is string
+        && isValidId(request.resource.data.questionId)
+        && request.resource.data.studentId is string
+        && isValidId(request.resource.data.studentId)
+        && request.resource.data.assignedBy in ['professor', 'pratica']
+        && (request.resource.data.selectedOption == null
+            || request.resource.data.selectedOption in ['A', 'B', 'C', 'D', 'E'])
+        && (request.resource.data.isCorrect == null
+            || request.resource.data.isCorrect is bool)
+        && (
+          isAdmin()
+          || (isSignedIn()
+              && request.resource.data.studentId == request.auth.uid
+              && request.resource.data.assignedBy == 'pratica')
+        );
+
+      allow update: if isValidId(recordId)
+        && (
+          isAdmin()
+          || (isSignedIn()
+              && resource.data.studentId == request.auth.uid
+              && request.resource.data.studentId == request.auth.uid
+              && request.resource.data.questionId == resource.data.questionId
+              && request.resource.data.assignedBy == resource.data.assignedBy
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['selectedOption', 'isCorrect', 'answeredAt'])
+              && request.resource.data.selectedOption in ['A', 'B', 'C', 'D', 'E']
+              && request.resource.data.isCorrect is bool)
+        );
+
+      allow delete: if isAdmin() && isValidId(recordId);
+    }
+
     // Bloqueio padrão para qualquer outro caminho não mapeado
     match /{document=**} {
       allow read, write: if false;

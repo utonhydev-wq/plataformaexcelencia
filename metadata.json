@@ -2,5 +2,7 @@
   "name": "Portal de Desempenho Acadêmico — Plataforma Excelência",
   "description": "Sistema integrado de gestão pedagógica e desempenho acadêmico da Plataforma Excelência, sob administração exclusiva do Prof. Felipe Henry.",
   "requestFramePermissions": [],
-  "majorCapabilities": []
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }
