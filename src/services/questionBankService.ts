@@ -666,10 +666,12 @@ export async function callGenerateAiQuestionsApi(params: {
   if (!isFirebaseConfigured || !auth?.currentUser) {
     return {
       ok: false,
-      error:
-        'A geração via Gemini requer sessão Firebase ativa e variável GEMINI_API_KEY configurada no servidor da Vercel.',
+      error: 'Faça login com uma conta ativa para gerar novas questões.',
     };
   }
+
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), 35_000);
 
   try {
     const idToken = await auth.currentUser.getIdToken();
@@ -679,6 +681,7 @@ export async function callGenerateAiQuestionsApi(params: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${idToken}`,
       },
+      signal: controller.signal,
       body: JSON.stringify({
         mode: 'ia_enem',
         area: params.area,
@@ -691,17 +694,43 @@ export async function callGenerateAiQuestionsApi(params: {
       }),
     });
 
-    const data = (await res.json().catch(() => ({}))) as {
+    const raw = await res.text();
+    let data: {
       ok?: boolean;
       questions?: QuestionBankItem[];
       modelUsed?: string;
       error?: string;
-    };
+    } = {};
+
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (parsed && typeof parsed === 'object') {
+        data = parsed as typeof data;
+      }
+    } catch {
+      if (res.status === 504 || /timeout|gateway|504/i.test(raw)) {
+        return {
+          ok: false,
+          error: 'Tempo limite excedido, tente gerar 2 ou 3 questões por vez.',
+        };
+      }
+      return {
+        ok: false,
+        error: `Não foi possível interpretar a resposta (HTTP ${res.status}). Tente novamente.`,
+      };
+    }
+
+    if (res.status === 504) {
+      return {
+        ok: false,
+        error: 'Tempo limite excedido, tente gerar 2 ou 3 questões por vez.',
+      };
+    }
 
     if (!res.ok || !Array.isArray(data.questions)) {
       return {
         ok: false,
-        error: data.error || 'Falha ao gerar questões inéditas com a IA Gemini.',
+        error: data.error || `Falha ao gerar questões (HTTP ${res.status}).`,
       };
     }
 
@@ -710,11 +739,19 @@ export async function callGenerateAiQuestionsApi(params: {
       questions: data.questions,
       modelUsed: data.modelUsed,
     };
-  } catch {
+  } catch (err: unknown) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      return {
+        ok: false,
+        error: 'Tempo limite excedido, tente gerar 2 ou 3 questões por vez.',
+      };
+    }
     return {
       ok: false,
-      error: 'Erro de rede ao comunicar com /api/generate-questions na Vercel.',
+      error: 'Erro de conexão ao gerar as questões. Tente novamente em instantes.',
     };
+  } finally {
+    window.clearTimeout(timeoutId);
   }
 }
 

@@ -144,7 +144,35 @@ test('handler rejects unauthenticated requests with 401', async () => {
   assert.equal(mock.getStatus(), 401);
 });
 
-test('handler falls back from gemini-3.8-flash to gemini-3.5-flash-lite on HTTP 429', async () => {
+test('handler returns 500 immediately when GEMINI_API_KEY is missing for ia_enem', async () => {
+  const prevApiKey = process.env.GEMINI_API_KEY;
+  delete process.env.GEMINI_API_KEY;
+  try {
+    const mock = createMockRes();
+    await handler(
+      {
+        method: 'POST',
+        headers: { authorization: 'Bearer valid-id-token' },
+        body: {
+          mode: 'ia_enem',
+          area: 'Matemática',
+          subject: 'Matemática',
+          topic: 'Funções',
+          difficulty: 'Média',
+          quantity: 1,
+        },
+      },
+      mock.res
+    );
+    assert.equal(mock.getStatus(), 500);
+    assert.equal(mock.getBody().error, 'Chave GEMINI_API_KEY não configurada na Vercel.');
+  } finally {
+    if (prevApiKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = prevApiKey;
+  }
+});
+
+test('handler tries gemini-3.5-flash-lite first and falls back to gemini-3.8-flash then gemini-2.5-flash on 404/429', async () => {
   const prevFetch = globalThis.fetch;
   const prevApiKey = process.env.GEMINI_API_KEY;
   const prevWebKey = process.env.VITE_FIREBASE_API_KEY;
@@ -162,13 +190,19 @@ test('handler falls back from gemini-3.8-flash to gemini-3.5-flash-lite on HTTP 
         { status: 200, headers: { 'Content-Type': 'application/json' } }
       );
     }
+    if (url.includes('gemini-3.5-flash-lite:generateContent')) {
+      return new Response(
+        JSON.stringify({ error: { message: 'Model not found' } }),
+        { status: 404, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
     if (url.includes('gemini-3.8-flash:generateContent')) {
       return new Response(
         JSON.stringify({ error: { message: 'Resource exhausted' } }),
         { status: 429, headers: { 'Content-Type': 'application/json' } }
       );
     }
-    if (url.includes('gemini-3.5-flash-lite:generateContent')) {
+    if (url.includes('gemini-2.5-flash:generateContent')) {
       return new Response(
         JSON.stringify({
           candidates: [
@@ -228,10 +262,13 @@ test('handler falls back from gemini-3.8-flash to gemini-3.5-flash-lite on HTTP 
     assert.equal(mock.getStatus(), 200);
     const body = mock.getBody();
     assert.equal(body.ok, true);
-    assert.equal(body.modelUsed, 'gemini-3.5-flash-lite');
+    assert.equal(body.modelUsed, 'gemini-2.5-flash');
     assert.equal(Array.isArray(body.questions) && body.questions.length, 1);
-    assert.ok(calledUrls.some((u) => u.includes('gemini-3.8-flash:generateContent')));
-    assert.ok(calledUrls.some((u) => u.includes('gemini-3.5-flash-lite:generateContent')));
+    const geminiCalls = calledUrls.filter((u) => u.includes('generativelanguage.googleapis.com'));
+    assert.equal(geminiCalls.length, 3);
+    assert.ok(geminiCalls[0].includes('gemini-3.5-flash-lite:generateContent'));
+    assert.ok(geminiCalls[1].includes('gemini-3.8-flash:generateContent'));
+    assert.ok(geminiCalls[2].includes('gemini-2.5-flash:generateContent'));
   } finally {
     globalThis.fetch = prevFetch;
     if (prevApiKey === undefined) delete process.env.GEMINI_API_KEY;

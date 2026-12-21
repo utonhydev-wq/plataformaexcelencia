@@ -76,8 +76,12 @@ export interface EnemDevApiResponse {
 const GOOGLE_TOKEN_URI = 'https://oauth2.googleapis.com/token';
 const OAUTH_SCOPES = 'https://www.googleapis.com/auth/identitytoolkit';
 const SAFE_PROJECT_ID_REGEX = /^[a-z0-9-]{4,64}$/;
-const PRIMARY_GEMINI_MODEL = 'gemini-3.8-flash';
-const FALLBACK_GEMINI_MODEL = 'gemini-3.5-flash-lite';
+const GEMINI_MODEL_FALLBACK_ORDER = [
+  'gemini-3.5-flash-lite',
+  'gemini-3.8-flash',
+  'gemini-2.5-flash',
+] as const;
+const GEMINI_FETCH_TIMEOUT_MS = 20_000;
 const VALID_AREAS = new Set<QuestionBankArea>(['Linguagens', 'Humanas', 'Natureza', 'Matemática']);
 const VALID_DIFFICULTIES = new Set<QuestionBankDifficulty>(['Fácil', 'Média', 'Difícil']);
 const VALID_LETTERS: QuestionOptionLetter[] = ['A', 'B', 'C', 'D', 'E'];
@@ -502,47 +506,78 @@ async function requestGeminiQuestionsWithModel(
   prompt: string
 ): Promise<{ ok: true; text: string; model: string } | { ok: false; status: number; message: string }> {
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-  const res = await fetch(endpoint, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'User-Agent': 'aistudio-build',
-    },
-    body: JSON.stringify({
-      contents: [{ role: 'user', parts: [{ text: prompt }] }],
-      generationConfig: {
-        responseMimeType: 'application/json',
-        responseSchema: GEMINI_RESPONSE_SCHEMA,
-      },
-    }),
-  });
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), GEMINI_FETCH_TIMEOUT_MS);
 
-  if (!res.ok) {
-    const errPayload = (await res.json().catch(() => ({}))) as {
-      error?: { message?: string; status?: string };
+  try {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'User-Agent': 'aistudio-build',
+      },
+      signal: controller.signal,
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        generationConfig: {
+          responseMimeType: 'application/json',
+          responseSchema: GEMINI_RESPONSE_SCHEMA,
+        },
+      }),
+    });
+
+    if (!res.ok) {
+      const rawErr = await res.text().catch(() => '');
+      let message = `Erro HTTP ${res.status} na API do Google Gemini.`;
+      try {
+        const parsed = JSON.parse(rawErr) as { error?: { message?: string; status?: string } };
+        if (parsed?.error?.message) {
+          message = parsed.error.message;
+        } else if (rawErr.trim()) {
+          message = rawErr.trim().slice(0, 300);
+        }
+      } catch {
+        if (rawErr.trim()) message = rawErr.trim().slice(0, 300);
+      }
+      return {
+        ok: false,
+        status: res.status,
+        message,
+      };
+    }
+
+    const data = (await res.json()) as {
+      candidates?: Array<{
+        content?: { parts?: Array<{ text?: string }> };
+      }>;
     };
+    const text = data.candidates?.[0]?.content?.parts
+      ?.map((p) => p.text || '')
+      .join('')
+      .trim();
+
+    if (!text) {
+      return { ok: false, status: 502, message: 'Resposta vazia retornada pelo modelo Gemini.' };
+    }
+
+    return { ok: true, text, model };
+  } catch (err: unknown) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      return {
+        ok: false,
+        status: 504,
+        message: 'Tempo limite de 20s excedido ao aguardar resposta do Gemini.',
+      };
+    }
+    const detail = err instanceof Error ? err.message : String(err);
     return {
       ok: false,
-      status: res.status,
-      message: errPayload.error?.message || `Erro HTTP ${res.status} na API do Gemini.`,
+      status: 502,
+      message: `Falha de comunicação com o Gemini: ${detail}`,
     };
+  } finally {
+    clearTimeout(timeoutId);
   }
-
-  const data = (await res.json()) as {
-    candidates?: Array<{
-      content?: { parts?: Array<{ text?: string }> };
-    }>;
-  };
-  const text = data.candidates?.[0]?.content?.parts
-    ?.map((p) => p.text || '')
-    .join('')
-    .trim();
-
-  if (!text) {
-    return { ok: false, status: 502, message: 'Resposta vazia retornada pelo modelo Gemini.' };
-  }
-
-  return { ok: true, text, model };
 }
 
 export function parseAndNormalizeGeminiOutput(
@@ -632,33 +667,42 @@ export function parseAndNormalizeGeminiOutput(
 }
 
 export default async function handler(req: VercelLikeRequest, res: VercelLikeResponse): Promise<void> {
-  if (req.method !== 'POST') {
-    res.setHeader?.('Allow', 'POST');
-    res.status(405).json({ error: 'Método não permitido. Utilize POST.' });
-    return;
-  }
-
-  const rawAuthHeader = req.headers.authorization ?? req.headers.Authorization;
-  const authHeader = Array.isArray(rawAuthHeader) ? rawAuthHeader[0] : rawAuthHeader;
-  const bearerMatch = typeof authHeader === 'string' ? /^Bearer\s+(.+)$/i.exec(authHeader) : null;
-  if (!bearerMatch?.[1]) {
-    res.status(401).json({ error: 'Cabeçalho Authorization Bearer obrigatório.' });
-    return;
-  }
-
-  const body = parseJsonBody(req.body);
-  if (!body) {
-    res.status(400).json({ error: 'Corpo da requisição JSON inválido.' });
-    return;
-  }
-
-  const mode = typeof body.mode === 'string' ? body.mode.trim() : '';
-  if (mode !== 'ia_enem' && mode !== 'enem_oficial') {
-    res.status(400).json({ error: 'Modo inválido. Utilize "ia_enem" ou "enem_oficial".' });
-    return;
-  }
-
   try {
+    if (req.method !== 'POST') {
+      res.setHeader?.('Allow', 'POST');
+      res.status(405).json({ error: 'Método não permitido. Utilize POST.' });
+      return;
+    }
+
+    const body = parseJsonBody(req.body);
+    if (!body) {
+      res.status(400).json({ error: 'Corpo da requisição JSON inválido.' });
+      return;
+    }
+
+    const mode = typeof body.mode === 'string' ? body.mode.trim() : '';
+    if (mode !== 'ia_enem' && mode !== 'enem_oficial') {
+      res.status(400).json({ error: 'Modo inválido. Utilize "ia_enem" ou "enem_oficial".' });
+      return;
+    }
+
+    // Verifica GEMINI_API_KEY imediatamente no início para o modo de geração IA
+    const geminiApiKey = (process.env.GEMINI_API_KEY || '').trim();
+    if (mode === 'ia_enem' && !geminiApiKey) {
+      res.status(500).json({
+        error: 'Chave GEMINI_API_KEY não configurada na Vercel.',
+      });
+      return;
+    }
+
+    const rawAuthHeader = req.headers.authorization ?? req.headers.Authorization;
+    const authHeader = Array.isArray(rawAuthHeader) ? rawAuthHeader[0] : rawAuthHeader;
+    const bearerMatch = typeof authHeader === 'string' ? /^Bearer\s+(.+)$/i.exec(authHeader) : null;
+    if (!bearerMatch?.[1]) {
+      res.status(401).json({ error: 'Cabeçalho Authorization Bearer obrigatório.' });
+      return;
+    }
+
     const authCheck = await verifyAuthenticatedBearerToken(bearerMatch[1].trim());
     if (authCheck.ok === false) {
       res.status(authCheck.status).json({ error: authCheck.error });
@@ -737,15 +781,6 @@ export default async function handler(req: VercelLikeRequest, res: VercelLikeRes
     }
 
     // mode === 'ia_enem'
-    const geminiApiKey = (process.env.GEMINI_API_KEY || '').trim();
-    if (!geminiApiKey) {
-      res.status(500).json({
-        error:
-          'Variável de ambiente GEMINI_API_KEY não configurada no servidor da Vercel.',
-      });
-      return;
-    }
-
     const area = typeof body.area === 'string' ? (body.area.trim() as QuestionBankArea) : 'Natureza';
     if (!VALID_AREAS.has(area)) {
       res.status(400).json({
@@ -789,33 +824,33 @@ export default async function handler(req: VercelLikeRequest, res: VercelLikeRes
       existingSummaries,
     });
 
-    let geminiResult = await requestGeminiQuestionsWithModel(
-      geminiApiKey,
-      PRIMARY_GEMINI_MODEL,
-      prompt
-    );
+    // Tenta primeiro o modelo rápido gemini-3.5-flash-lite e faz fallback apenas em 404/429
+    let geminiResult:
+      | { ok: true; text: string; model: string }
+      | { ok: false; status: number; message: string } = {
+      ok: false,
+      status: 502,
+      message: 'Nenhum modelo Gemini disponível respondeu.',
+    };
 
-    // Fallback automático para gemini-3.5-flash-lite em caso de 429 / limite / indisponibilidade do modelo primário
-    if (
-      geminiResult.ok === false &&
-      (geminiResult.status === 429 ||
-        geminiResult.status === 503 ||
-        geminiResult.status === 404 ||
-        /quota|rate|limit|exhausted|not found/i.test(geminiResult.message))
-    ) {
-      geminiResult = await requestGeminiQuestionsWithModel(
-        geminiApiKey,
-        FALLBACK_GEMINI_MODEL,
-        prompt
-      );
+    for (const model of GEMINI_MODEL_FALLBACK_ORDER) {
+      geminiResult = await requestGeminiQuestionsWithModel(geminiApiKey, model, prompt);
+      if (geminiResult.ok === true) break;
+      if (geminiResult.status !== 404 && geminiResult.status !== 429) {
+        break;
+      }
     }
 
     if (geminiResult.ok === false) {
-      res.status(geminiResult.status === 429 ? 429 : 502).json({
+      const responseStatus =
+        geminiResult.status === 429 || geminiResult.status === 504
+          ? geminiResult.status
+          : 502;
+      res.status(responseStatus).json({
         error:
-          geminiResult.status === 429
-            ? 'Limite de requisições da API do Gemini atingido no momento. Tente novamente em instantes.'
-            : `Falha ao gerar questões com o Gemini: ${geminiResult.message}`,
+          geminiResult.status === 504
+            ? 'Tempo limite excedido, tente gerar 2 ou 3 questões por vez.'
+            : `Erro na API do Google Gemini (HTTP ${geminiResult.status}): ${geminiResult.message}`,
       });
       return;
     }
@@ -845,8 +880,9 @@ export default async function handler(req: VercelLikeRequest, res: VercelLikeRes
     });
   } catch (err: unknown) {
     console.error('[api/generate-questions] Erro inesperado:', err);
-    res.status(502).json({
-      error: 'Erro interno ao processar geração ou importação de questões ENEM.',
+    const detail = err instanceof Error ? err.message : String(err);
+    res.status(500).json({
+      error: `Erro ao processar a solicitação: ${detail}`,
     });
   }
 }

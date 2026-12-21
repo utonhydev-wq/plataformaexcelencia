@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BookOpen,
   BookOpenCheck,
   CheckCircle2,
   Database,
@@ -7,7 +8,6 @@ import {
   Loader2,
   Search,
   Send,
-  Sparkles,
   Square,
   Users,
 } from 'lucide-react';
@@ -308,63 +308,83 @@ export function QuestionBankAdminModule({
     setAiError(null);
     setAiResultInfo(null);
 
-    // 1. Consulta até 25 resumos existentes da área (sem PII) para evitar repetição
-    const { summaries, fingerprints } = await fetchExistingSummariesForAi({
-      area: aiArea,
-      subject: aiSubject,
-    });
-
-    // 2. Chama rota serverless /api/generate-questions (mode: 'ia_enem')
-    const apiRes = await callGenerateAiQuestionsApi({
-      area: aiArea,
-      subject: aiSubject,
-      topic: cleanTopic,
-      difficulty: aiDifficulty,
-      quantity: aiQuantity,
-      existingSummaries: summaries,
-      existingFingerprints: fingerprints,
-    });
-
-    if (apiRes.ok === false) {
-      setAiGenerating(false);
-      setAiError(apiRes.error);
-      notifyError(apiRes.error);
-      return;
-    }
-
-    // 3. Verifica anti-duplicação no Firestore e grava no question_bank
-    const saveRes = await saveQuestionsToBankWithDedup(apiRes.questions);
-    if (saveRes.error) {
-      setAiGenerating(false);
-      setAiError(saveRes.error);
-      notifyError(saveRes.error);
-      return;
-    }
-
-    // 4. Se solicitado, atribui imediatamente ao aluno selecionado
-    let assignMsg = '';
-    if (aiAssignMode === 'assign_student' && aiTargetStudentId && saveRes.saved.length > 0) {
-      const targetStudent = state.students.find((s) => s.id === aiTargetStudentId);
-      const targetUid = targetStudent?.authUid || aiTargetStudentId;
-      const assignRes = await assignQuestionsToStudents({
-        questionIds: saveRes.saved.map((q) => q.id),
-        studentIds: [targetUid],
+    try {
+      // 1. Consulta até 25 resumos existentes da área para evitar repetição
+      const { summaries, fingerprints } = await fetchExistingSummariesForAi({
+        area: aiArea,
+        subject: aiSubject,
       });
-      if (assignRes.error) {
-        notifyError(assignRes.error);
-      } else {
-        const stName = (targetStudent?.fullName ?? 'aluno').replace(' (Demo)', '');
-        assignMsg = ` e atribuída(s) para ${stName}`;
-      }
-    }
 
-    setAiGeneratedPreview(saveRes.saved);
-    const info = `${saveRes.saved.length} questão(ões) inédita(s) salva(s) no Banco Geral${assignMsg}${
-      saveRes.skippedCount > 0 ? ` (${saveRes.skippedCount} duplicada(s) ignorada(s))` : ''
-    }.`;
-    setAiResultInfo(info);
-    notify(info);
-    setAiGenerating(false);
+      // 2. Gera as questões inéditas
+      const apiRes = await callGenerateAiQuestionsApi({
+        area: aiArea,
+        subject: aiSubject,
+        topic: cleanTopic,
+        difficulty: aiDifficulty,
+        quantity: aiQuantity,
+        existingSummaries: summaries,
+        existingFingerprints: fingerprints,
+      });
+
+      if (apiRes.ok === false) {
+        setAiError(apiRes.error);
+        notifyError(apiRes.error);
+        return;
+      }
+
+      // 3. Verifica itens duplicados e salva no banco geral
+      const saveRes = await saveQuestionsToBankWithDedup(apiRes.questions);
+      if (saveRes.error) {
+        setAiError(saveRes.error);
+        notifyError(saveRes.error);
+        return;
+      }
+
+      // 4. Se solicitado, atribui imediatamente ao aluno selecionado
+      let assignMsg = '';
+      if (aiAssignMode === 'assign_student' && aiTargetStudentId && saveRes.saved.length > 0) {
+        const targetStudent = state.students.find((s) => s.id === aiTargetStudentId);
+        const targetUid = targetStudent?.authUid || aiTargetStudentId;
+        const assignRes = await assignQuestionsToStudents({
+          questionIds: saveRes.saved.map((q) => q.id),
+          studentIds: [targetUid],
+        });
+        if (assignRes.error) {
+          notifyError(assignRes.error);
+        } else {
+          const stName = (targetStudent?.fullName ?? 'aluno').replace(' (Demo)', '');
+          assignMsg =
+            saveRes.saved.length === 1
+              ? ` e enviada para ${stName}`
+              : ` e enviadas para ${stName}`;
+        }
+      }
+
+      setAiGeneratedPreview(saveRes.saved);
+      const savedCount = saveRes.saved.length;
+      const savedLabel =
+        savedCount === 1
+          ? '1 questão inédita salva no Banco Geral'
+          : `${savedCount} questões inéditas salvas no Banco Geral`;
+      const skippedLabel =
+        saveRes.skippedCount > 0
+          ? saveRes.skippedCount === 1
+            ? ' (1 já existente ignorada)'
+            : ` (${saveRes.skippedCount} já existentes ignoradas)`
+          : '';
+      const info = `${savedLabel}${assignMsg}${skippedLabel}.`;
+      setAiResultInfo(info);
+      notify(info);
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Não foi possível gerar as questões agora. Tente novamente.';
+      setAiError(message);
+      notifyError(message);
+    } finally {
+      setAiGenerating(false);
+    }
   };
 
   // ========================
@@ -497,14 +517,14 @@ export function QuestionBankAdminModule({
           <form onSubmit={handleGenerateAi} className={`${CARD_CLASS} p-4 sm:p-6 space-y-5 min-w-0`}>
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 rounded-xl bg-indigo-50 dark:bg-[#3B49DF]/20 text-[#241EA8] dark:text-[#A5B4FC] flex items-center justify-center shrink-0">
-                <Sparkles className="w-5 h-5" />
+                <BookOpen className="w-5 h-5" />
               </div>
               <div className="min-w-0">
                 <h3 className="text-base font-bold text-[#0F172A] dark:text-[#F8FAFC]">
                   Gerador de Questões Inéditas no Padrão ENEM
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-[#94A3B8] mt-0.5 leading-relaxed">
-                  Geração segura via servidor com assinatura SHA-256 anti-duplicação e consulta prévia ao banco para criar contextos 100% originais. Nenhum dado pessoal de aluno é enviado à IA.
+                  Crie questões inéditas no estilo ENEM por área, disciplina e assunto, prontas para salvar no banco ou enviar aos alunos.
                 </p>
               </div>
             </div>
@@ -705,12 +725,16 @@ export function QuestionBankAdminModule({
                 {aiGenerating ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Gerando {aiQuantity} questão(ões) inéditas...</span>
+                    <span>
+                      {aiQuantity === 1 ? 'Gerando 1 questão...' : `Gerando ${aiQuantity} questões...`}
+                    </span>
                   </>
                 ) : (
                   <>
-                    <Sparkles className="w-4 h-4" />
-                    <span>Gerar {aiQuantity} Questão(ões) ENEM com IA</span>
+                    <BookOpen className="w-4 h-4" />
+                    <span>
+                      {aiQuantity === 1 ? 'Gerar 1 questão' : `Gerar ${aiQuantity} questões`}
+                    </span>
                   </>
                 )}
               </button>
