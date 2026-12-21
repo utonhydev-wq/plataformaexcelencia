@@ -23,6 +23,7 @@ import { computeStaggerDelayMs } from '../../utils/motionConfig';
 import { semanticPerformanceTextClass } from '../common/ChartPrimitives';
 import { AdminOverviewSkeleton } from '../common/DashboardSkeletons';
 import { RowActionsMenu } from '../common/RowActionsMenu';
+import { CustomSelect } from '../CustomSelect';
 import { SlideOverDrawer } from '../common/SlideOverDrawer';
 
 function getInitials(name: string): string {
@@ -740,17 +741,19 @@ export function AdminOverviewModule({
             <label htmlFor="ov-st-status" className="block text-xs font-semibold mb-1.5">
               Situação da matrícula
             </label>
-            <select
+            <CustomSelect
               id="ov-st-status"
+              aria-label="Situação da matrícula"
               value={status}
-              onChange={(e) => setStatus(e.target.value as StudentStatus)}
-              className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#1B2436] text-sm"
-            >
-              <option value="active">Ativo</option>
-              <option value="inactive">Inativo</option>
-              <option value="blocked">Bloqueado</option>
-              <option value="archived">Arquivado</option>
-            </select>
+              onChange={(val) => setStatus(val as StudentStatus)}
+              options={[
+                { value: 'active', label: 'Ativo' },
+                { value: 'inactive', label: 'Inativo' },
+                { value: 'blocked', label: 'Bloqueado' },
+                { value: 'archived', label: 'Arquivado' },
+              ]}
+              className="w-full"
+            />
           </div>
 
           <label className="flex items-center justify-between gap-3 p-3.5 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-slate-50/70 dark:bg-[#090E1A]/50 cursor-pointer">
@@ -836,18 +839,20 @@ export function AdminOverviewModule({
               <label htmlFor="qa-status" className="block text-xs font-semibold mb-1.5">
                 Situação
               </label>
-              <select
+              <CustomSelect
                 id="qa-status"
+                aria-label="Situação"
                 value={attStatus}
-                onChange={(e) => setAttStatus(e.target.value as AttendanceStatus)}
-                className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#1B2436] text-sm"
-              >
-                <option value="Falta">Falta (não justificada)</option>
-                <option value="Falta Justificada">Falta Justificada</option>
-                <option value="Doença">Doença</option>
-                <option value="Presença">Presença</option>
-                <option value="Atraso">Atraso</option>
-              </select>
+                onChange={(val) => setAttStatus(val as AttendanceStatus)}
+                options={[
+                  { value: 'Falta', label: 'Falta (não justificada)' },
+                  { value: 'Falta Justificada', label: 'Falta Justificada' },
+                  { value: 'Doença', label: 'Doença' },
+                  { value: 'Presença', label: 'Presença' },
+                  { value: 'Atraso', label: 'Atraso' },
+                ]}
+                className="w-full"
+              />
             </div>
             <div>
               <label htmlFor="qa-date" className="block text-xs font-semibold mb-1.5">
@@ -867,18 +872,17 @@ export function AdminOverviewModule({
             <label htmlFor="qa-sub" className="block text-xs font-semibold mb-1.5">
               Disciplina
             </label>
-            <select
+            <CustomSelect
               id="qa-sub"
+              aria-label="Disciplina"
               value={attSubjectId}
-              onChange={(e) => setAttSubjectId(e.target.value)}
-              className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#1B2436] text-sm"
-            >
-              {state.subjects.map((sub) => (
-                <option key={sub.id} value={sub.id}>
-                  {sub.name}
-                </option>
-              ))}
-            </select>
+              onChange={setAttSubjectId}
+              options={state.subjects.map((sub) => ({
+                value: sub.id,
+                label: sub.name,
+              }))}
+              className="w-full"
+            />
           </div>
 
           <div>

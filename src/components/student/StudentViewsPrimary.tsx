@@ -44,6 +44,7 @@ import {
 } from '../common/ChartPrimitives';
 import { StudentDashboardSkeleton } from '../common/DashboardSkeletons';
 import { ImageLightbox } from '../common/ImageLightbox';
+import { CustomSelect } from '../CustomSelect';
 import { ReportCover2026 } from '../common/ReportCover2026';
 import { StudentQuestionBankView } from './StudentQuestionBankView';
 
@@ -152,18 +153,14 @@ export function StudentDashboardView({
           <label htmlFor="st-month-filter" className="sr-only">
             Selecionar mês
           </label>
-          <select
+          <CustomSelect
             id="st-month-filter"
+            aria-label="Selecionar mês"
             value={selectedMonth}
-            onChange={(e) => setSelectedMonth(e.target.value)}
-            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#111827] text-xs sm:text-sm font-medium text-[#0F172A] dark:text-[#F8FAFC]"
-          >
-            {MONTH_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
+            onChange={setSelectedMonth}
+            options={MONTH_OPTIONS}
+            className="w-full sm:w-52 !bg-white dark:!bg-[#111827] !border-slate-200 dark:!border-white/[0.08] text-xs sm:text-sm font-medium"
+          />
         </div>
       </section>
 
@@ -816,18 +813,13 @@ export function StudentMasteryView({ student }: { student: Student }) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <select
+          <CustomSelect
             aria-label="Filtrar disciplina"
             value={subject.id}
-            onChange={(e) => setSubjectId(e.target.value)}
-            className="min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#111827] text-xs sm:text-sm"
-          >
-            {state.subjects.map((sub) => (
-              <option key={sub.id} value={sub.id}>
-                {sub.name}
-              </option>
-            ))}
-          </select>
+            onChange={setSubjectId}
+            options={state.subjects.map((sub) => ({ value: sub.id, label: sub.name }))}
+            className="w-full sm:w-48 !bg-white dark:!bg-[#111827] !border-slate-200 dark:!border-white/[0.08] text-xs sm:text-sm"
+          />
 
           <div className="relative min-w-0 sm:w-48">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />

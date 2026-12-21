@@ -31,6 +31,7 @@ import {
   useChartAnimationProps,
 } from '../common/ChartPrimitives';
 import { RowActionsMenu } from '../common/RowActionsMenu';
+import { CustomSelect } from '../CustomSelect';
 import { SlideOverDrawer } from '../common/SlideOverDrawer';
 import {
   QuestionBankAdminModule,
@@ -377,17 +378,14 @@ export function QuestionsModule({ selectedStudentId }: { selectedStudentId: stri
               <label htmlFor="q-st" className="block text-xs text-slate-500 dark:text-[#94A3B8] mb-1">
                 Aluno
               </label>
-              <select
+              <CustomSelect
                 id="q-st"
                 value={selectedStudentId !== 'all' ? selectedStudentId : studentId}
                 disabled={selectedStudentId !== 'all'}
-                onChange={(e) => setStudentId(e.target.value)}
-                className={INPUT_CLASS}
-              >
-                {state.students.map((s) => (
-                  <option key={s.id} value={s.id}>{s.fullName}</option>
-                ))}
-              </select>
+                onChange={setStudentId}
+                options={state.students.map((s) => ({ value: s.id, label: s.fullName }))}
+                className="w-full"
+              />
             </div>
             <div>
               <label htmlFor="q-date" className="block text-xs text-slate-500 dark:text-[#94A3B8] mb-1">
@@ -408,35 +406,31 @@ export function QuestionsModule({ selectedStudentId }: { selectedStudentId: stri
               <label htmlFor="q-sub" className="block text-xs text-slate-500 dark:text-[#94A3B8] mb-1">
                 Disciplina
               </label>
-              <select
+              <CustomSelect
                 id="q-sub"
                 value={subjectId}
-                onChange={(e) => {
-                  setSubjectId(e.target.value);
+                onChange={(val) => {
+                  setSubjectId(val);
                   setTopicId('');
                 }}
-                className={INPUT_CLASS}
-              >
-                {state.subjects.map((sub) => (
-                  <option key={sub.id} value={sub.id}>{sub.name}</option>
-                ))}
-              </select>
+                options={state.subjects.map((sub) => ({ value: sub.id, label: sub.name }))}
+                className="w-full"
+              />
             </div>
             <div>
               <label htmlFor="q-top" className="block text-xs text-slate-500 dark:text-[#94A3B8] mb-1">
                 Assunto
               </label>
-              <select
+              <CustomSelect
                 id="q-top"
                 value={topicId}
-                onChange={(e) => setTopicId(e.target.value)}
-                className={INPUT_CLASS}
-              >
-                <option value="">Geral da disciplina</option>
-                {selectedSubject?.topics.map((t) => (
-                  <option key={t.id} value={t.id}>{t.title}</option>
-                ))}
-              </select>
+                onChange={setTopicId}
+                options={[
+                  { value: '', label: 'Geral da disciplina' },
+                  ...(selectedSubject?.topics.map((t) => ({ value: t.id, label: t.title })) ?? []),
+                ]}
+                className="w-full"
+              />
             </div>
           </div>
 
@@ -498,17 +492,18 @@ export function QuestionsModule({ selectedStudentId }: { selectedStudentId: stri
               <label htmlFor="q-diff" className="block text-xs text-slate-500 dark:text-[#94A3B8] mb-1">
                 Dificuldade
               </label>
-              <select
+              <CustomSelect
                 id="q-diff"
                 value={difficulty}
-                onChange={(e) => setDifficulty(e.target.value as QuestionLog['difficulty'])}
-                className={INPUT_CLASS}
-              >
-                <option value="Fácil">Fácil</option>
-                <option value="Média">Média</option>
-                <option value="Difícil">Difícil</option>
-                <option value="Mista">Mista</option>
-              </select>
+                onChange={(val) => setDifficulty(val as QuestionLog['difficulty'])}
+                options={[
+                  { value: 'Fácil', label: 'Fácil' },
+                  { value: 'Média', label: 'Média' },
+                  { value: 'Difícil', label: 'Difícil' },
+                  { value: 'Mista', label: 'Mista' },
+                ]}
+                className="w-full"
+              />
             </div>
             <div>
               <label htmlFor="q-board" className="block text-xs text-slate-500 dark:text-[#94A3B8] mb-1">
@@ -813,32 +808,26 @@ export function AttendanceModule({ selectedStudentId }: { selectedStudentId: str
               <label htmlFor="att-st" className="block text-xs text-slate-500 dark:text-[#94A3B8] mb-1">
                 Aluno
               </label>
-              <select
+              <CustomSelect
                 id="att-st"
                 value={selectedStudentId !== 'all' ? selectedStudentId : studentId}
                 disabled={selectedStudentId !== 'all'}
-                onChange={(e) => setStudentId(e.target.value)}
-                className={INPUT_CLASS}
-              >
-                {state.students.map((s) => (
-                  <option key={s.id} value={s.id}>{s.fullName}</option>
-                ))}
-              </select>
+                onChange={setStudentId}
+                options={state.students.map((s) => ({ value: s.id, label: s.fullName }))}
+                className="w-full"
+              />
             </div>
             <div>
               <label htmlFor="att-sub" className="block text-xs text-slate-500 dark:text-[#94A3B8] mb-1">
                 Disciplina
               </label>
-              <select
+              <CustomSelect
                 id="att-sub"
                 value={subjectId}
-                onChange={(e) => setSubjectId(e.target.value)}
-                className={INPUT_CLASS}
-              >
-                {state.subjects.map((sub) => (
-                  <option key={sub.id} value={sub.id}>{sub.name}</option>
-                ))}
-              </select>
+                onChange={setSubjectId}
+                options={state.subjects.map((sub) => ({ value: sub.id, label: sub.name }))}
+                className="w-full"
+              />
             </div>
           </div>
 
@@ -871,19 +860,20 @@ export function AttendanceModule({ selectedStudentId }: { selectedStudentId: str
               <label htmlFor="att-status" className="block text-xs text-slate-500 dark:text-[#94A3B8] mb-1">
                 Situação
               </label>
-              <select
+              <CustomSelect
                 id="att-status"
                 value={status}
-                onChange={(e) => setStatus(e.target.value as AttendanceStatus)}
-                className={INPUT_CLASS}
-              >
-                <option value="Presença">Presença</option>
-                <option value="Falta">Falta</option>
-                <option value="Falta Justificada">Falta Justificada</option>
-                <option value="Doença">Doença</option>
-                <option value="Atraso">Atraso</option>
-                <option value="Saída Antecipada">Saída Antecipada</option>
-              </select>
+                onChange={(val) => setStatus(val as AttendanceStatus)}
+                options={[
+                  { value: 'Presença', label: 'Presença' },
+                  { value: 'Falta', label: 'Falta' },
+                  { value: 'Falta Justificada', label: 'Falta Justificada' },
+                  { value: 'Doença', label: 'Doença' },
+                  { value: 'Atraso', label: 'Atraso' },
+                  { value: 'Saída Antecipada', label: 'Saída Antecipada' },
+                ]}
+                className="w-full"
+              />
             </div>
           </div>
 

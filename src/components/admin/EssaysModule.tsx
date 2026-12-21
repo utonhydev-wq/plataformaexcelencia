@@ -27,6 +27,7 @@ import { COMPETENCY_META, ESSAY_DIAGNOSTIC_CRITERIA } from '../../data/curriculu
 import { usePortal } from '../../services/dataStore';
 import type { Essay } from '../../types/academic';
 import { calculateEssayDelayDays } from '../../utils/academicMetrics';
+import { CustomSelect } from '../CustomSelect';
 import {
   EmptyChartState,
   PORTAL_TOOLTIP_PROPS,
@@ -195,19 +196,19 @@ export function EssaysModule({ selectedStudentId }: { selectedStudentId: string 
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          <select
+          <CustomSelect
             aria-label="Filtrar redações por mês"
             value={monthFilter}
-            onChange={(e) => setMonthFilter(e.target.value)}
-            className="min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#111827] text-xs font-medium text-[#0F172A] dark:text-[#F8FAFC]"
-          >
-            <option value="all">Todos os meses</option>
-            {availableMonths.map((m) => (
-              <option key={m} value={m}>
-                Período {m}
-              </option>
-            ))}
-          </select>
+            onChange={setMonthFilter}
+            options={[
+              { value: 'all', label: 'Todos os meses' },
+              ...availableMonths.map((m) => ({
+                value: m,
+                label: `Período ${m}`,
+              })),
+            ]}
+            className="min-w-[168px] !bg-white dark:!bg-[#111827] !border-slate-200 dark:!border-white/[0.1] !text-xs font-medium"
+          />
 
           <button
             type="button"

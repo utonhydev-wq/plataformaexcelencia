@@ -20,6 +20,7 @@ import {
   type PdfReportBlocks,
 } from '../../services/exportService';
 import type { AlertStatus } from '../../types/academic';
+import { CustomSelect } from '../CustomSelect';
 
 const INPUT_CLASS =
   'w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-300 dark:border-white/[0.1] bg-white dark:bg-[#1B2436] text-sm text-[#0F172A] dark:text-[#F8FAFC]';
@@ -83,20 +84,21 @@ export function AlertsModule({ selectedStudentId }: { selectedStudentId: string 
                     <p className="text-xs text-slate-600 dark:text-slate-300">{al.description}</p>
                   </div>
                 </div>
-                <select
+                <CustomSelect
                   aria-label={`Status do alerta ${al.alertType}`}
                   value={al.status}
-                  onChange={(e) => {
-                    updateAlertStatus(al.id, e.target.value as AlertStatus);
+                  onChange={(val) => {
+                    updateAlertStatus(al.id, val as AlertStatus);
                     notify('Status do alerta atualizado');
                   }}
-                  className="min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 dark:border-white/[0.1] bg-white dark:bg-[#1B2436] text-xs font-semibold shrink-0"
-                >
-                  <option value="Pendente">Pendente</option>
-                  <option value="Em acompanhamento">Em acompanhamento</option>
-                  <option value="Resolvido">Resolvido</option>
-                  <option value="Desconsiderado">Desconsiderado</option>
-                </select>
+                  options={[
+                    { value: 'Pendente', label: 'Pendente' },
+                    { value: 'Em acompanhamento', label: 'Em acompanhamento' },
+                    { value: 'Resolvido', label: 'Resolvido' },
+                    { value: 'Desconsiderado', label: 'Desconsiderado' },
+                  ]}
+                  className="min-w-[175px] !text-xs font-semibold shrink-0"
+                />
               </div>
             );
           })}
@@ -168,18 +170,17 @@ export function ExportsModule({ selectedStudentId }: { selectedStudentId: string
             <label htmlFor="exp-st" className="block text-xs text-slate-500 dark:text-[#94A3B8] mb-1">
               Estudante
             </label>
-            <select
+            <CustomSelect
               id="exp-st"
+              aria-label="Estudante"
               value={selectedStudent?.id ?? ''}
-              onChange={(e) => setStudentId(e.target.value)}
-              className={INPUT_CLASS}
-            >
-              {state.students.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.fullName} ({s.studentCode})
-                </option>
-              ))}
-            </select>
+              onChange={setStudentId}
+              options={state.students.map((s) => ({
+                value: s.id,
+                label: `${s.fullName} (${s.studentCode})`,
+              }))}
+              className="w-full"
+            />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-sm">

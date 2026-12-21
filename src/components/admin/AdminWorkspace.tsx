@@ -33,6 +33,7 @@ import {
 import { usePortal } from '../../services/dataStore';
 import type { AdminModuleId } from '../../types/academic';
 import { useAnimatedPresence } from '../../utils/motionConfig';
+import { CustomSelect } from '../CustomSelect';
 import { BrandLogo } from '../common/BrandMark';
 import { PwaInstallButton } from '../common/PwaInstall';
 import { ThemeToggleButton } from '../common/ThemeToggle';
@@ -315,23 +316,20 @@ export function AdminWorkspace({
 
           <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
             {activeModule !== 'overview' && (
-              <div className="relative hidden sm:block max-w-[220px] sm:max-w-[260px]">
-                <select
+              <div className="hidden sm:block max-w-[220px] sm:max-w-[260px] min-w-[180px]">
+                <CustomSelect
                   aria-label="Filtrar por aluno"
                   value={selectedStudentId}
-                  onChange={(e) => setSelectedStudentId(e.target.value)}
-                  className="w-full min-h-[44px] max-w-[220px] sm:max-w-[260px] pl-3 pr-8 py-2 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#111827] hover:bg-slate-50 dark:hover:bg-[#1B2436] text-xs font-medium text-[#0F172A] dark:text-[#F8FAFC] truncate appearance-none cursor-pointer color-transition"
-                >
-                  <option value="all">Todos os alunos</option>
-                  {state.students.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.fullName.replace(/\s*\(Demo\)\s*/i, '').trim()}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown
-                  className="w-4 h-4 text-slate-400 dark:text-[#94A3B8] pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2"
-                  aria-hidden="true"
+                  onChange={setSelectedStudentId}
+                  menuMinWidth={240}
+                  options={[
+                    { value: 'all', label: 'Todos os alunos' },
+                    ...state.students.map((s) => ({
+                      value: s.id,
+                      label: s.fullName.replace(/\s*\(Demo\)\s*/i, '').trim(),
+                    })),
+                  ]}
+                  className="w-full max-w-[220px] sm:max-w-[260px] !bg-white dark:!bg-[#111827] hover:!bg-slate-50 dark:hover:!bg-[#1B2436] !border-slate-200 dark:!border-white/[0.08] !text-xs font-medium"
                 />
               </div>
             )}

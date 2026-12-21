@@ -25,6 +25,7 @@ import {
   useChartAnimationProps,
 } from '../common/ChartPrimitives';
 import { RowActionsMenu } from '../common/RowActionsMenu';
+import { CustomSelect } from '../CustomSelect';
 import { SlideOverDrawer } from '../common/SlideOverDrawer';
 
 const INPUT_CLASS =
@@ -239,17 +240,14 @@ export function ReadingsModule({ selectedStudentId }: { selectedStudentId: strin
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label htmlFor="rd-st" className="block text-xs text-slate-500 dark:text-[#94A3B8] mb-1">Aluno</label>
-              <select
+              <CustomSelect
                 id="rd-st"
                 value={selectedStudentId !== 'all' ? selectedStudentId : studentId}
                 disabled={selectedStudentId !== 'all'}
-                onChange={(e) => setStudentId(e.target.value)}
-                className={INPUT_CLASS}
-              >
-                {state.students.map((s) => (
-                  <option key={s.id} value={s.id}>{s.fullName}</option>
-                ))}
-              </select>
+                onChange={setStudentId}
+                options={state.students.map((s) => ({ value: s.id, label: s.fullName }))}
+                className="w-full"
+              />
             </div>
             <div>
               <label htmlFor="rd-date" className="block text-xs text-slate-500 dark:text-[#94A3B8] mb-1">Data</label>
@@ -460,23 +458,36 @@ export function ActivitiesModule({ selectedStudentId }: { selectedStudentId: str
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label htmlFor="act-st" className="block text-xs text-slate-500 dark:text-[#94A3B8] mb-1">Aluno</label>
-              <select id="act-st" value={selectedStudentId !== 'all' ? selectedStudentId : studentId} disabled={selectedStudentId !== 'all'} onChange={(e) => setStudentId(e.target.value)} className={INPUT_CLASS}>
-                {state.students.map((s) => (<option key={s.id} value={s.id}>{s.fullName}</option>))}
-              </select>
+              <CustomSelect
+                id="act-st"
+                value={selectedStudentId !== 'all' ? selectedStudentId : studentId}
+                disabled={selectedStudentId !== 'all'}
+                onChange={setStudentId}
+                options={state.students.map((s) => ({ value: s.id, label: s.fullName }))}
+                className="w-full"
+              />
             </div>
             <div>
               <label htmlFor="act-cat" className="block text-xs text-slate-500 dark:text-[#94A3B8] mb-1">Categoria</label>
-              <select id="act-cat" value={category} onChange={(e) => setCategory(e.target.value as ActivityCategory)} className={INPUT_CLASS}>
-                {ACTIVITY_CATEGORIES.map((c) => (<option key={c} value={c}>{c}</option>))}
-              </select>
+              <CustomSelect
+                id="act-cat"
+                value={category}
+                onChange={(val) => setCategory(val as ActivityCategory)}
+                options={ACTIVITY_CATEGORIES.map((c) => ({ value: c, label: c }))}
+                className="w-full"
+              />
             </div>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label htmlFor="act-sub" className="block text-xs text-slate-500 dark:text-[#94A3B8] mb-1">Disciplina</label>
-              <select id="act-sub" value={subjectId} onChange={(e) => setSubjectId(e.target.value)} className={INPUT_CLASS}>
-                {state.subjects.map((sub) => (<option key={sub.id} value={sub.id}>{sub.name}</option>))}
-              </select>
+              <CustomSelect
+                id="act-sub"
+                value={subjectId}
+                onChange={setSubjectId}
+                options={state.subjects.map((sub) => ({ value: sub.id, label: sub.name }))}
+                className="w-full"
+              />
             </div>
             <div>
               <label htmlFor="act-due" className="block text-xs text-slate-500 dark:text-[#94A3B8] mb-1">Prazo</label>
@@ -657,25 +668,40 @@ export function BehaviorModule({ selectedStudentId }: { selectedStudentId: strin
         <form id="behavior-drawer-form" onSubmit={handleAdd} className="space-y-4">
           <div>
             <label htmlFor="bh-st" className="block text-xs text-slate-500 dark:text-[#94A3B8] mb-1">Aluno</label>
-            <select id="bh-st" value={selectedStudentId !== 'all' ? selectedStudentId : studentId} disabled={selectedStudentId !== 'all'} onChange={(e) => setStudentId(e.target.value)} className={INPUT_CLASS}>
-              {state.students.map((s) => (<option key={s.id} value={s.id}>{s.fullName}</option>))}
-            </select>
+            <CustomSelect
+              id="bh-st"
+              value={selectedStudentId !== 'all' ? selectedStudentId : studentId}
+              disabled={selectedStudentId !== 'all'}
+              onChange={setStudentId}
+              options={state.students.map((s) => ({ value: s.id, label: s.fullName }))}
+              className="w-full"
+            />
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label htmlFor="bh-type" className="block text-xs text-slate-500 dark:text-[#94A3B8] mb-1">Tipo</label>
-              <select id="bh-type" value={recordType} onChange={(e) => setRecordType(e.target.value as BehaviorType)} className={INPUT_CLASS}>
-                {BEHAVIOR_TYPES.map((t) => (<option key={t} value={t}>{t}</option>))}
-              </select>
+              <CustomSelect
+                id="bh-type"
+                value={recordType}
+                onChange={(val) => setRecordType(val as BehaviorType)}
+                options={BEHAVIOR_TYPES.map((t) => ({ value: t, label: t }))}
+                className="w-full"
+              />
             </div>
             <div>
               <label htmlFor="bh-sev" className="block text-xs text-slate-500 dark:text-[#94A3B8] mb-1">Gravidade</label>
-              <select id="bh-sev" value={severity} onChange={(e) => setSeverity(e.target.value as BehaviorRecord['severity'])} className={INPUT_CLASS}>
-                <option value="Positiva">Positiva (Elogio)</option>
-                <option value="Leve">Leve</option>
-                <option value="Moderada">Moderada</option>
-                <option value="Grave">Grave</option>
-              </select>
+              <CustomSelect
+                id="bh-sev"
+                value={severity}
+                onChange={(val) => setSeverity(val as BehaviorRecord['severity'])}
+                options={[
+                  { value: 'Positiva', label: 'Positiva (Elogio)' },
+                  { value: 'Leve', label: 'Leve' },
+                  { value: 'Moderada', label: 'Moderada' },
+                  { value: 'Grave', label: 'Grave' },
+                ]}
+                className="w-full"
+              />
             </div>
           </div>
           <div>
@@ -822,24 +848,41 @@ export function CommentsModule({ selectedStudentId }: { selectedStudentId: strin
         <form id="comment-drawer-form" onSubmit={handleAdd} className="space-y-4">
           <div>
             <label htmlFor="cm-st" className="block text-xs text-slate-500 dark:text-[#94A3B8] mb-1">Aluno</label>
-            <select id="cm-st" value={selectedStudentId !== 'all' ? selectedStudentId : studentId} disabled={selectedStudentId !== 'all'} onChange={(e) => setStudentId(e.target.value)} className={INPUT_CLASS}>
-              {state.students.map((s) => (<option key={s.id} value={s.id}>{s.fullName}</option>))}
-            </select>
+            <CustomSelect
+              id="cm-st"
+              value={selectedStudentId !== 'all' ? selectedStudentId : studentId}
+              disabled={selectedStudentId !== 'all'}
+              onChange={setStudentId}
+              options={state.students.map((s) => ({ value: s.id, label: s.fullName }))}
+              className="w-full"
+            />
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label htmlFor="cm-sub" className="block text-xs text-slate-500 dark:text-[#94A3B8] mb-1">Disciplina</label>
-              <select id="cm-sub" value={subjectId} onChange={(e) => setSubjectId(e.target.value)} className={INPUT_CLASS}>
-                <option value="">Parecer geral</option>
-                {state.subjects.map((sub) => (<option key={sub.id} value={sub.id}>{sub.name}</option>))}
-              </select>
+              <CustomSelect
+                id="cm-sub"
+                value={subjectId}
+                onChange={setSubjectId}
+                options={[
+                  { value: '', label: 'Parecer geral' },
+                  ...state.subjects.map((sub) => ({ value: sub.id, label: sub.name })),
+                ]}
+                className="w-full"
+              />
             </div>
             <div>
               <label htmlFor="cm-vis" className="block text-xs text-slate-500 dark:text-[#94A3B8] mb-1">Visibilidade</label>
-              <select id="cm-vis" value={visibility} onChange={(e) => setVisibility(e.target.value as 'public_student' | 'private_teacher')} className={INPUT_CLASS}>
-                <option value="public_student">Publicado para o aluno</option>
-                <option value="private_teacher">Privado do professor (Diário)</option>
-              </select>
+              <CustomSelect
+                id="cm-vis"
+                value={visibility}
+                onChange={(val) => setVisibility(val as 'public_student' | 'private_teacher')}
+                options={[
+                  { value: 'public_student', label: 'Publicado para o aluno' },
+                  { value: 'private_teacher', label: 'Privado do professor (Diário)' },
+                ]}
+                className="w-full"
+              />
             </div>
           </div>
           <div>

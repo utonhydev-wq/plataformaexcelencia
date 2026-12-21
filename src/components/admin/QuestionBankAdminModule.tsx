@@ -38,6 +38,7 @@ import {
 } from '../../utils/questionBankUtils';
 import { ImageLightbox } from '../common/ImageLightbox';
 import { QuestionCardRenderer } from '../common/QuestionCardRenderer';
+import { CustomSelect } from '../CustomSelect';
 import { SlideOverDrawer } from '../common/SlideOverDrawer';
 
 const INPUT_CLASS =
@@ -537,22 +538,17 @@ export function QuestionBankAdminModule({
                 >
                   Área do Conhecimento
                 </label>
-                <select
+                <CustomSelect
                   id="ai-area"
                   value={aiArea}
-                  onChange={(e) => {
-                    const nextArea = e.target.value as QuestionBankArea;
+                  onChange={(val) => {
+                    const nextArea = val as QuestionBankArea;
                     setAiArea(nextArea);
                     setAiSubject(AREA_SUBJECT_SUGGESTIONS[nextArea][0] ?? nextArea);
                   }}
-                  className={INPUT_CLASS}
-                >
-                  {QUESTION_BANK_AREAS.map((area) => (
-                    <option key={area} value={area}>
-                      {area}
-                    </option>
-                  ))}
-                </select>
+                  options={QUESTION_BANK_AREAS.map((area) => ({ value: area, label: area }))}
+                  className="w-full"
+                />
               </div>
 
               <div className="min-w-0">
@@ -562,18 +558,13 @@ export function QuestionBankAdminModule({
                 >
                   Disciplina
                 </label>
-                <select
+                <CustomSelect
                   id="ai-subject"
                   value={aiSubject}
-                  onChange={(e) => setAiSubject(e.target.value)}
-                  className={INPUT_CLASS}
-                >
-                  {aiSubjectOptions.map((sub) => (
-                    <option key={sub} value={sub}>
-                      {sub}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setAiSubject}
+                  options={aiSubjectOptions.map((sub) => ({ value: sub, label: sub }))}
+                  className="w-full"
+                />
               </div>
 
               <div className="min-w-0">
@@ -583,18 +574,13 @@ export function QuestionBankAdminModule({
                 >
                   Dificuldade
                 </label>
-                <select
+                <CustomSelect
                   id="ai-difficulty"
                   value={aiDifficulty}
-                  onChange={(e) => setAiDifficulty(e.target.value as QuestionBankDifficulty)}
-                  className={INPUT_CLASS}
-                >
-                  {QUESTION_BANK_DIFFICULTIES.map((diff) => (
-                    <option key={diff} value={diff}>
-                      {diff}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setAiDifficulty(val as QuestionBankDifficulty)}
+                  options={QUESTION_BANK_DIFFICULTIES.map((diff) => ({ value: diff, label: diff }))}
+                  className="w-full"
+                />
               </div>
 
               <div className="sm:col-span-2 min-w-0">
@@ -677,22 +663,20 @@ export function QuestionBankAdminModule({
                   >
                     Aluno destinatário (receberá na aba &ldquo;Para Responder&rdquo;)
                   </label>
-                  <select
+                  <CustomSelect
                     id="ai-student-select"
                     value={aiTargetStudentId}
-                    onChange={(e) => setAiTargetStudentId(e.target.value)}
-                    className={INPUT_CLASS}
-                  >
-                    {activeStudents.length === 0 ? (
-                      <option value="">Nenhum aluno ativo cadastrado</option>
-                    ) : (
-                      activeStudents.map((st) => (
-                        <option key={st.id} value={st.id}>
-                          {st.fullName.replace(' (Demo)', '')} ({st.studentCode})
-                        </option>
-                      ))
-                    )}
-                  </select>
+                    onChange={setAiTargetStudentId}
+                    options={
+                      activeStudents.length === 0
+                        ? [{ value: '', label: 'Nenhum aluno ativo cadastrado', disabled: true }]
+                        : activeStudents.map((st) => ({
+                            value: st.id,
+                            label: `${st.fullName.replace(' (Demo)', '')} (${st.studentCode})`,
+                          }))
+                    }
+                    className="w-full"
+                  />
                 </div>
               )}
             </div>
@@ -791,19 +775,17 @@ export function QuestionBankAdminModule({
               >
                 Ano da Prova do ENEM
               </label>
-              <select
+              <CustomSelect
                 id="enem-import-year"
-                value={importYear}
+                value={String(importYear)}
                 disabled={importProgress.running}
-                onChange={(e) => setImportYear(Number(e.target.value))}
-                className={INPUT_CLASS}
-              >
-                {ENEM_OFFICIAL_YEARS.map((y) => (
-                  <option key={y} value={y}>
-                    ENEM {y}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => setImportYear(Number(val))}
+                options={ENEM_OFFICIAL_YEARS.map((y) => ({
+                  value: String(y),
+                  label: `ENEM ${y}`,
+                }))}
+                className="w-full"
+              />
             </div>
 
             <div className="md:col-span-8 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
@@ -914,63 +896,56 @@ export function QuestionBankAdminModule({
                 />
               </div>
 
-              <select
+              <CustomSelect
                 aria-label="Filtrar por Área"
                 value={bankArea}
-                onChange={(e) => {
-                  setBankArea(e.target.value as QuestionBankArea | 'all');
+                onChange={(val) => {
+                  setBankArea(val as QuestionBankArea | 'all');
                   setBankSubject('all');
                 }}
-                className={INPUT_CLASS}
-              >
-                <option value="all">Todas as áreas</option>
-                {QUESTION_BANK_AREAS.map((area) => (
-                  <option key={area} value={area}>
-                    {area}
-                  </option>
-                ))}
-              </select>
+                options={[
+                  { value: 'all', label: 'Todas as áreas' },
+                  ...QUESTION_BANK_AREAS.map((area) => ({ value: area, label: area })),
+                ]}
+                className="w-full"
+              />
 
-              <select
+              <CustomSelect
                 aria-label="Filtrar por Disciplina"
                 value={bankSubject}
-                onChange={(e) => setBankSubject(e.target.value)}
-                className={INPUT_CLASS}
-              >
-                <option value="all">Todas as disciplinas</option>
-                {bankSubjectOptions.map((sub) => (
-                  <option key={sub} value={sub}>
-                    {sub}
-                  </option>
-                ))}
-              </select>
+                onChange={setBankSubject}
+                options={[
+                  { value: 'all', label: 'Todas as disciplinas' },
+                  ...bankSubjectOptions.map((sub) => ({ value: sub, label: sub })),
+                ]}
+                className="w-full"
+              />
 
-              <select
+              <CustomSelect
                 aria-label="Filtrar por Ano do ENEM"
                 value={bankYear === 'all' ? 'all' : String(bankYear)}
-                onChange={(e) =>
-                  setBankYear(e.target.value === 'all' ? 'all' : Number(e.target.value))
-                }
-                className={INPUT_CLASS}
-              >
-                <option value="all">Todos os anos</option>
-                {ENEM_OFFICIAL_YEARS.map((y) => (
-                  <option key={y} value={String(y)}>
-                    ENEM {y}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => setBankYear(val === 'all' ? 'all' : Number(val))}
+                options={[
+                  { value: 'all', label: 'Todos os anos' },
+                  ...ENEM_OFFICIAL_YEARS.map((y) => ({
+                    value: String(y),
+                    label: `ENEM ${y}`,
+                  })),
+                ]}
+                className="w-full"
+              />
 
-              <select
+              <CustomSelect
                 aria-label="Filtrar por Origem"
                 value={bankSource}
-                onChange={(e) => setBankSource(e.target.value as QuestionBankSource | 'all')}
-                className={INPUT_CLASS}
-              >
-                <option value="all">Todas as origens</option>
-                <option value="enem_oficial">ENEM Oficial</option>
-                <option value="ia_enem">IA Inédita</option>
-              </select>
+                onChange={(val) => setBankSource(val as QuestionBankSource | 'all')}
+                options={[
+                  { value: 'all', label: 'Todas as origens' },
+                  { value: 'enem_oficial', label: 'ENEM Oficial' },
+                  { value: 'ia_enem', label: 'IA Inédita' },
+                ]}
+                className="w-full"
+              />
             </div>
           </div>
 

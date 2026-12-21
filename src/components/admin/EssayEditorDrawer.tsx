@@ -15,6 +15,7 @@ import { sendPortalEmailNotification } from '../../services/emailService';
 import type { Essay, Student } from '../../types/academic';
 import { calculateEssayDelayDays, calculateEssayTotalScore } from '../../utils/academicMetrics';
 import { compressEssayImage, formatFileSizeKb } from '../../utils/imageCompressor';
+import { CustomSelect } from '../CustomSelect';
 import { SlideOverDrawer } from '../common/SlideOverDrawer';
 
 type CompKey = 'c1' | 'c2' | 'c3' | 'c4' | 'c5';
@@ -874,19 +875,18 @@ export const EssayEditorDrawer = memo(function EssayEditorDrawer({
             >
               Aluno
             </label>
-            <select
+            <CustomSelect
               id="es-st"
+              aria-label="Aluno"
               value={selectedStudentId !== 'all' ? selectedStudentId : studentId}
               disabled={selectedStudentId !== 'all'}
-              onChange={(e) => setStudentId(e.target.value)}
-              className={INPUT_CLASS}
-            >
-              {students.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.fullName} ({s.studentCode})
-                </option>
-              ))}
-            </select>
+              onChange={setStudentId}
+              options={students.map((s) => ({
+                value: s.id,
+                label: `${s.fullName} (${s.studentCode})`,
+              }))}
+              className="w-full"
+            />
           </div>
           <div className="min-w-0">
             <label

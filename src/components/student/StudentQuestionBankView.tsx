@@ -28,11 +28,10 @@ import {
   computeStudentQuestionStats,
   QUESTION_BANK_AREAS,
 } from '../../utils/questionBankUtils';
+import { CustomSelect } from '../CustomSelect';
 import { ImageLightbox } from '../common/ImageLightbox';
 import { QuestionCardRenderer } from '../common/QuestionCardRenderer';
 
-const INPUT_CLASS =
-  'w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-300 dark:border-white/[0.1] bg-white dark:bg-[#1B2436] text-sm text-[#0F172A] dark:text-[#F8FAFC]';
 const CARD_CLASS =
   'bg-white dark:bg-[#111827] border border-slate-200 dark:border-white/[0.08] rounded-2xl shadow-xs dark:shadow-none';
 
@@ -330,30 +329,28 @@ export function StudentQuestionBankView({
       {subTab === 'todo' && (
         <div className="space-y-4 min-w-0">
           <div className={`${CARD_CLASS} p-3.5 sm:p-4 grid grid-cols-1 sm:grid-cols-2 gap-3`}>
-            <select
+            <CustomSelect
               aria-label="Filtrar questões por área"
               value={areaFilter}
-              onChange={(e) => setAreaFilter(e.target.value as QuestionBankArea | 'all')}
-              className={INPUT_CLASS}
-            >
-              <option value="all">Todas as áreas do ENEM</option>
-              {QUESTION_BANK_AREAS.map((area) => (
-                <option key={area} value={area}>
-                  {area}
-                </option>
-              ))}
-            </select>
+              onChange={(val) => setAreaFilter(val as QuestionBankArea | 'all')}
+              options={[
+                { value: 'all', label: 'Todas as áreas do ENEM' },
+                ...QUESTION_BANK_AREAS.map((area) => ({ value: area, label: area })),
+              ]}
+              className="w-full"
+            />
 
-            <select
+            <CustomSelect
               aria-label="Filtrar questões por origem"
               value={sourceFilter}
-              onChange={(e) => setSourceFilter(e.target.value as QuestionBankSource | 'all')}
-              className={INPUT_CLASS}
-            >
-              <option value="all">Todas as origens (Oficial + IA)</option>
-              <option value="enem_oficial">ENEM Oficial</option>
-              <option value="ia_enem">IA Inédita</option>
-            </select>
+              onChange={(val) => setSourceFilter(val as QuestionBankSource | 'all')}
+              options={[
+                { value: 'all', label: 'Todas as origens (Oficial + IA)' },
+                { value: 'enem_oficial', label: 'ENEM Oficial' },
+                { value: 'ia_enem', label: 'IA Inédita' },
+              ]}
+              className="w-full"
+            />
           </div>
 
           {loading ? (

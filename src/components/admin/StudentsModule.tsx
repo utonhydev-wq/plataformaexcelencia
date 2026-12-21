@@ -26,6 +26,7 @@ import {
 import { semanticPerformanceTextClass } from '../common/ChartPrimitives';
 import { ReportCover2026 } from '../common/ReportCover2026';
 import { RowActionsMenu } from '../common/RowActionsMenu';
+import { CustomSelect } from '../CustomSelect';
 import { SlideOverDrawer } from '../common/SlideOverDrawer';
 
 const STATUS_LABELS: Record<StudentStatus, string> = {
@@ -359,18 +360,19 @@ export function StudentsModule({
             className="w-full min-h-[44px] pl-10 pr-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#111827] text-sm text-[#0F172A] dark:text-[#F8FAFC]"
           />
         </div>
-        <select
+        <CustomSelect
           aria-label="Filtrar por situação"
           value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          className="sm:w-48 min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#111827] text-sm text-[#0F172A] dark:text-[#F8FAFC]"
-        >
-          <option value="all">Todas as situações</option>
-          <option value="active">Ativos</option>
-          <option value="inactive">Inativos</option>
-          <option value="blocked">Bloqueados</option>
-          <option value="archived">Arquivados</option>
-        </select>
+          onChange={setStatusFilter}
+          options={[
+            { value: 'all', label: 'Todas as situações' },
+            { value: 'active', label: 'Ativos' },
+            { value: 'inactive', label: 'Inativos' },
+            { value: 'blocked', label: 'Bloqueados' },
+            { value: 'archived', label: 'Arquivados' },
+          ]}
+          className="sm:w-48 !bg-white dark:!bg-[#111827] !border-slate-200 dark:!border-white/[0.1]"
+        />
       </div>
 
       {/* Lista fluida de Alunos — zero rolagem horizontal no mobile e desktop */}
@@ -724,17 +726,19 @@ export function StudentsModule({
               <label htmlFor="st-status" className="block text-xs font-medium text-slate-600 dark:text-[#94A3B8] mb-1">
                 Situação de matrícula
               </label>
-              <select
+              <CustomSelect
                 id="st-status"
+                aria-label="Situação de matrícula"
                 value={status}
-                onChange={(e) => setStatus(e.target.value as StudentStatus)}
-                className={INPUT_CLASS}
-              >
-                <option value="active">Ativo</option>
-                <option value="inactive">Inativo</option>
-                <option value="blocked">Bloqueado</option>
-                <option value="archived">Arquivado</option>
-              </select>
+                onChange={(val) => setStatus(val as StudentStatus)}
+                options={[
+                  { value: 'active', label: 'Ativo' },
+                  { value: 'inactive', label: 'Inativo' },
+                  { value: 'blocked', label: 'Bloqueado' },
+                  { value: 'archived', label: 'Arquivado' },
+                ]}
+                className="w-full"
+              />
             </div>
           </div>
 
@@ -807,18 +811,20 @@ export function StudentsModule({
               <label htmlFor="sm-qa-status" className="block text-xs font-medium text-slate-600 dark:text-[#94A3B8] mb-1">
                 Situação
               </label>
-              <select
+              <CustomSelect
                 id="sm-qa-status"
+                aria-label="Situação"
                 value={attStatus}
-                onChange={(e) => setAttStatus(e.target.value as AttendanceStatus)}
-                className={INPUT_CLASS}
-              >
-                <option value="Falta">Falta (não justificada)</option>
-                <option value="Falta Justificada">Falta Justificada</option>
-                <option value="Doença">Doença</option>
-                <option value="Presença">Presença</option>
-                <option value="Atraso">Atraso</option>
-              </select>
+                onChange={(val) => setAttStatus(val as AttendanceStatus)}
+                options={[
+                  { value: 'Falta', label: 'Falta (não justificada)' },
+                  { value: 'Falta Justificada', label: 'Falta Justificada' },
+                  { value: 'Doença', label: 'Doença' },
+                  { value: 'Presença', label: 'Presença' },
+                  { value: 'Atraso', label: 'Atraso' },
+                ]}
+                className="w-full"
+              />
             </div>
             <div>
               <label htmlFor="sm-qa-date" className="block text-xs font-medium text-slate-600 dark:text-[#94A3B8] mb-1">
@@ -838,18 +844,17 @@ export function StudentsModule({
             <label htmlFor="sm-qa-sub" className="block text-xs font-medium text-slate-600 dark:text-[#94A3B8] mb-1">
               Disciplina
             </label>
-            <select
+            <CustomSelect
               id="sm-qa-sub"
+              aria-label="Disciplina"
               value={attSubjectId}
-              onChange={(e) => setAttSubjectId(e.target.value)}
-              className={INPUT_CLASS}
-            >
-              {state.subjects.map((sub) => (
-                <option key={sub.id} value={sub.id}>
-                  {sub.name}
-                </option>
-              ))}
-            </select>
+              onChange={setAttSubjectId}
+              options={state.subjects.map((sub) => ({
+                value: sub.id,
+                label: sub.name,
+              }))}
+              className="w-full"
+            />
           </div>
 
           <div>
@@ -929,18 +934,18 @@ export function IndividualReportsModule({
           <label htmlFor="ind-rep-st" className="text-xs font-semibold text-slate-600 dark:text-[#94A3B8]">
             Prontuário de:
           </label>
-          <select
+          <CustomSelect
             id="ind-rep-st"
+            aria-label="Selecionar prontuário do aluno"
             value={student.id}
-            onChange={(e) => onSelectStudent(e.target.value)}
-            className="min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#1B2436] text-sm text-[#0F172A] dark:text-[#F8FAFC]"
-          >
-            {state.students.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.fullName} ({s.studentCode})
-              </option>
-            ))}
-          </select>
+            onChange={onSelectStudent}
+            menuMinWidth={240}
+            options={state.students.map((s) => ({
+              value: s.id,
+              label: `${s.fullName} (${s.studentCode})`,
+            }))}
+            className="min-w-[220px]"
+          />
         </div>
 
         <div className="flex flex-wrap items-center gap-3">

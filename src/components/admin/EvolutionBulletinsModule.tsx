@@ -20,6 +20,7 @@ import {
   useChartAnimationProps,
 } from '../common/ChartPrimitives';
 import { RowActionsMenu } from '../common/RowActionsMenu';
+import { CustomSelect } from '../CustomSelect';
 import { SlideOverDrawer } from '../common/SlideOverDrawer';
 
 const INPUT_CLASS =
@@ -379,18 +380,29 @@ export function BulletinsModule({ selectedStudentId }: { selectedStudentId: stri
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label htmlFor="bl-st" className="block text-xs text-slate-500 dark:text-[#94A3B8] mb-1">Aluno</label>
-              <select id="bl-st" value={selectedStudentId !== 'all' ? selectedStudentId : studentId} disabled={selectedStudentId !== 'all'} onChange={(e) => setStudentId(e.target.value)} className={INPUT_CLASS}>
-                {state.students.map((s) => (<option key={s.id} value={s.id}>{s.fullName}</option>))}
-              </select>
+              <CustomSelect
+                id="bl-st"
+                value={selectedStudentId !== 'all' ? selectedStudentId : studentId}
+                disabled={selectedStudentId !== 'all'}
+                onChange={setStudentId}
+                options={state.students.map((s) => ({ value: s.id, label: s.fullName }))}
+                className="w-full"
+              />
             </div>
             <div>
               <label htmlFor="bl-type" className="block text-xs text-slate-500 dark:text-[#94A3B8] mb-1">Periodicidade</label>
-              <select id="bl-type" value={periodType} onChange={(e) => setPeriodType(e.target.value as AcademicBulletin['periodType'])} className={INPUT_CLASS}>
-                <option value="Mensal">Mensal</option>
-                <option value="Bimestral">Bimestral</option>
-                <option value="Semestral">Semestral</option>
-                <option value="Anual">Anual</option>
-              </select>
+              <CustomSelect
+                id="bl-type"
+                value={periodType}
+                onChange={(val) => setPeriodType(val as AcademicBulletin['periodType'])}
+                options={[
+                  { value: 'Mensal', label: 'Mensal' },
+                  { value: 'Bimestral', label: 'Bimestral' },
+                  { value: 'Semestral', label: 'Semestral' },
+                  { value: 'Anual', label: 'Anual' },
+                ]}
+                className="w-full"
+              />
             </div>
           </div>
           <div>
@@ -459,9 +471,14 @@ export function AchievementsModule({ selectedStudentId }: { selectedStudentId: s
       </div>
 
       <form onSubmit={handleAdd} className={`${CARD_CLASS} p-4 grid grid-cols-1 sm:grid-cols-12 gap-3`}>
-        <select aria-label="Aluno" value={selectedStudentId !== 'all' ? selectedStudentId : studentId} disabled={selectedStudentId !== 'all'} onChange={(e) => setStudentId(e.target.value)} className={`sm:col-span-3 ${INPUT_CLASS}`}>
-          {state.students.map((s) => (<option key={s.id} value={s.id}>{s.fullName}</option>))}
-        </select>
+        <CustomSelect
+          aria-label="Aluno"
+          value={selectedStudentId !== 'all' ? selectedStudentId : studentId}
+          disabled={selectedStudentId !== 'all'}
+          onChange={setStudentId}
+          options={state.students.map((s) => ({ value: s.id, label: s.fullName }))}
+          className="sm:col-span-3 w-full"
+        />
         <input type="text" required aria-label="Título da conquista" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Título do marco *" className={`sm:col-span-3 ${INPUT_CLASS}`} />
         <input type="text" aria-label="Descrição da conquista" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Descrição motivacional" className={`sm:col-span-4 ${INPUT_CLASS}`} />
         <button type="submit" className="sm:col-span-2 min-h-[44px] px-4 py-2 rounded-xl bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] text-white text-xs font-semibold cursor-pointer">
@@ -722,28 +739,50 @@ export function NoticesModule({ selectedStudentId }: { selectedStudentId: string
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label htmlFor="nt-dest" className="block text-xs text-slate-500 dark:text-[#94A3B8] mb-1">Destinatário</label>
-              <select id="nt-dest" value={targetStudent} onChange={(e) => setTargetStudent(e.target.value)} className={INPUT_CLASS}>
-                <option value="all">Todos os alunos (Geral)</option>
-                {state.students.map((s) => (<option key={s.id} value={s.id}>{s.fullName}</option>))}
-              </select>
+              <CustomSelect
+                id="nt-dest"
+                value={targetStudent}
+                onChange={setTargetStudent}
+                options={[
+                  { value: 'all', label: 'Todos os alunos (Geral)' },
+                  ...state.students.map((s) => ({ value: s.id, label: s.fullName })),
+                ]}
+                className="w-full"
+              />
             </div>
             <div>
               <label htmlFor="nt-type" className="block text-xs text-slate-500 dark:text-[#94A3B8] mb-1">Tipo</label>
-              <select id="nt-type" value={noticeType} onChange={(e) => setNoticeType(e.target.value as NoticeType)} className={INPUT_CLASS}>
-                {['Geral', 'Individual', 'Urgente', 'Lembrete', 'Ausência', 'Baixo Desempenho', 'Nova Redação'].map(
-                  (t) => (<option key={t} value={t}>{t}</option>)
-                )}
-              </select>
+              <CustomSelect
+                id="nt-type"
+                value={noticeType}
+                onChange={(val) => setNoticeType(val as NoticeType)}
+                options={[
+                  'Geral',
+                  'Individual',
+                  'Urgente',
+                  'Lembrete',
+                  'Ausência',
+                  'Baixo Desempenho',
+                  'Nova Redação',
+                ].map((t) => ({ value: t, label: t }))}
+                className="w-full"
+              />
             </div>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label htmlFor="nt-prio" className="block text-xs text-slate-500 dark:text-[#94A3B8] mb-1">Prioridade</label>
-              <select id="nt-prio" value={priority} onChange={(e) => setPriority(e.target.value as 'Normal' | 'Alta' | 'Urgente')} className={INPUT_CLASS}>
-                <option value="Normal">Normal</option>
-                <option value="Alta">Alta</option>
-                <option value="Urgente">Urgente</option>
-              </select>
+              <CustomSelect
+                id="nt-prio"
+                value={priority}
+                onChange={(val) => setPriority(val as 'Normal' | 'Alta' | 'Urgente')}
+                options={[
+                  { value: 'Normal', label: 'Normal' },
+                  { value: 'Alta', label: 'Alta' },
+                  { value: 'Urgente', label: 'Urgente' },
+                ]}
+                className="w-full"
+              />
             </div>
             <div>
               <label htmlFor="nt-val" className="block text-xs text-slate-500 dark:text-[#94A3B8] mb-1">Válido até</label>

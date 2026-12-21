@@ -35,6 +35,7 @@ import {
   semanticPerformanceColor,
   useChartAnimationProps,
 } from '../common/ChartPrimitives';
+import { CustomSelect } from '../CustomSelect';
 import { SlideOverDrawer } from '../common/SlideOverDrawer';
 
 const INPUT_CLASS =
@@ -119,18 +120,16 @@ export function MasteryMapModule({ selectedStudentId }: { selectedStudentId: str
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <select
+          <CustomSelect
             aria-label="Selecionar disciplina no mapa de domínio"
             value={subject.id}
-            onChange={(e) => setSubjectId(e.target.value)}
-            className="min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#111827] text-sm text-[#0F172A] dark:text-[#F8FAFC]"
-          >
-            {state.subjects.map((sub) => (
-              <option key={sub.id} value={sub.id}>
-                {sub.name} ({sub.topics.length})
-              </option>
-            ))}
-          </select>
+            onChange={setSubjectId}
+            options={state.subjects.map((sub) => ({
+              value: sub.id,
+              label: `${sub.name} (${sub.topics.length})`,
+            }))}
+            className="w-full sm:w-56 !bg-white dark:!bg-[#111827] !border-slate-200 dark:!border-white/[0.1]"
+          />
 
           <div className="relative w-full sm:w-52">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -374,20 +373,21 @@ export function DifficultyMapModule({ selectedStudentId }: { selectedStudentId: 
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <select
+                  <CustomSelect
                     aria-label="Situação da dificuldade"
                     value={d.status}
-                    onChange={(e) => {
-                      updateDifficulty(d.id, { status: e.target.value as DifficultyPlan['status'] });
+                    onChange={(val) => {
+                      updateDifficulty(d.id, { status: val as DifficultyPlan['status'] });
                       notify('Status do plano atualizado');
                     }}
-                    className="min-h-[38px] px-2.5 py-1 rounded-xl border border-slate-300 dark:border-white/[0.1] bg-white dark:bg-[#1B2436] text-xs"
-                  >
-                    <option value="Identificada">Identificada</option>
-                    <option value="Em revisão">Em revisão</option>
-                    <option value="Reavaliada">Reavaliada</option>
-                    <option value="Superada">Superada</option>
-                  </select>
+                    options={[
+                      { value: 'Identificada', label: 'Identificada' },
+                      { value: 'Em revisão', label: 'Em revisão' },
+                      { value: 'Reavaliada', label: 'Reavaliada' },
+                      { value: 'Superada', label: 'Superada' },
+                    ]}
+                    className="!min-h-[38px] px-2.5 py-1 text-xs w-36"
+                  />
                   <button
                     type="button"
                     onClick={() => {
@@ -447,32 +447,26 @@ export function DifficultyMapModule({ selectedStudentId }: { selectedStudentId: 
               <label htmlFor="df-st" className="block text-xs text-slate-500 dark:text-[#94A3B8] mb-1">
                 Aluno
               </label>
-              <select
+              <CustomSelect
                 id="df-st"
                 value={selectedStudentId !== 'all' ? selectedStudentId : studentId}
                 disabled={selectedStudentId !== 'all'}
-                onChange={(e) => setStudentId(e.target.value)}
-                className={INPUT_CLASS}
-              >
-                {state.students.map((s) => (
-                  <option key={s.id} value={s.id}>{s.fullName}</option>
-                ))}
-              </select>
+                onChange={setStudentId}
+                options={state.students.map((s) => ({ value: s.id, label: s.fullName }))}
+                className="w-full"
+              />
             </div>
             <div>
               <label htmlFor="df-sub" className="block text-xs text-slate-500 dark:text-[#94A3B8] mb-1">
                 Disciplina
               </label>
-              <select
+              <CustomSelect
                 id="df-sub"
                 value={subjectId}
-                onChange={(e) => setSubjectId(e.target.value)}
-                className={INPUT_CLASS}
-              >
-                {state.subjects.map((sub) => (
-                  <option key={sub.id} value={sub.id}>{sub.name}</option>
-                ))}
-              </select>
+                onChange={setSubjectId}
+                options={state.subjects.map((sub) => ({ value: sub.id, label: sub.name }))}
+                className="w-full"
+              />
             </div>
           </div>
 
@@ -481,17 +475,18 @@ export function DifficultyMapModule({ selectedStudentId }: { selectedStudentId: 
               <label htmlFor="df-prio" className="block text-xs text-slate-500 dark:text-[#94A3B8] mb-1">
                 Prioridade
               </label>
-              <select
+              <CustomSelect
                 id="df-prio"
                 value={priority}
-                onChange={(e) => setPriority(e.target.value as DifficultyPlan['priority'])}
-                className={INPUT_CLASS}
-              >
-                <option value="Urgente">Urgente</option>
-                <option value="Alta">Alta</option>
-                <option value="Média">Média</option>
-                <option value="Baixa">Baixa</option>
-              </select>
+                onChange={(val) => setPriority(val as DifficultyPlan['priority'])}
+                options={[
+                  { value: 'Urgente', label: 'Urgente' },
+                  { value: 'Alta', label: 'Alta' },
+                  { value: 'Média', label: 'Média' },
+                  { value: 'Baixa', label: 'Baixa' },
+                ]}
+                className="w-full"
+              />
             </div>
             <div>
               <label htmlFor="df-due" className="block text-xs text-slate-500 dark:text-[#94A3B8] mb-1">
@@ -727,17 +722,14 @@ export function GoalsPlanningModule({ selectedStudentId }: { selectedStudentId: 
               Nova Meta Individual
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <select
+              <CustomSelect
                 aria-label="Aluno da meta"
                 value={selectedStudentId !== 'all' ? selectedStudentId : studentId}
                 disabled={selectedStudentId !== 'all'}
-                onChange={(e) => setStudentId(e.target.value)}
-                className={INPUT_CLASS}
-              >
-                {state.students.map((s) => (
-                  <option key={s.id} value={s.id}>{s.fullName}</option>
-                ))}
-              </select>
+                onChange={setStudentId}
+                options={state.students.map((s) => ({ value: s.id, label: s.fullName }))}
+                className="w-full"
+              />
               <input
                 type="date"
                 aria-label="Prazo da meta"
@@ -843,16 +835,13 @@ export function GoalsPlanningModule({ selectedStudentId }: { selectedStudentId: 
               Agendar Sessão de Estudo
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              <select
+              <CustomSelect
                 aria-label="Disciplina agendada"
                 value={schSub}
-                onChange={(e) => setSchSub(e.target.value)}
-                className={INPUT_CLASS}
-              >
-                {state.subjects.map((sub) => (
-                  <option key={sub.id} value={sub.id}>{sub.name}</option>
-                ))}
-              </select>
+                onChange={setSchSub}
+                options={state.subjects.map((sub) => ({ value: sub.id, label: sub.name }))}
+                className="w-full"
+              />
               <input
                 type="date"
                 aria-label="Data da sessão"
@@ -878,16 +867,17 @@ export function GoalsPlanningModule({ selectedStudentId }: { selectedStudentId: 
                 placeholder="Assunto e lista de exercícios..."
                 className={`sm:col-span-6 ${INPUT_CLASS}`}
               />
-              <select
+              <CustomSelect
                 aria-label="Prioridade"
                 value={schPriority}
-                onChange={(e) => setSchPriority(e.target.value as StudyScheduleItem['priority'])}
-                className={`sm:col-span-3 ${INPUT_CLASS}`}
-              >
-                <option value="Alta">Alta</option>
-                <option value="Média">Média</option>
-                <option value="Baixa">Baixa</option>
-              </select>
+                onChange={(val) => setSchPriority(val as StudyScheduleItem['priority'])}
+                options={[
+                  { value: 'Alta', label: 'Alta' },
+                  { value: 'Média', label: 'Média' },
+                  { value: 'Baixa', label: 'Baixa' },
+                ]}
+                className="sm:col-span-3 w-full"
+              />
               <button
                 type="submit"
                 className="sm:col-span-3 min-h-[44px] px-3 py-2 rounded-xl bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] text-white text-xs font-semibold ui-interactive cursor-pointer"
@@ -916,20 +906,21 @@ export function GoalsPlanningModule({ selectedStudentId }: { selectedStudentId: 
                     <div className="text-xs text-slate-500 dark:text-[#94A3B8]">{sc.notes}</div>
                   </div>
                   <div className="flex items-center gap-1.5">
-                    <select
+                    <CustomSelect
                       aria-label="Status do agendamento"
                       value={sc.status}
-                      onChange={(e) => {
-                        updateScheduleStatus(sc.id, e.target.value as StudyScheduleItem['status']);
+                      onChange={(val) => {
+                        updateScheduleStatus(sc.id, val as StudyScheduleItem['status']);
                         notify('Status da sessão atualizado');
                       }}
-                      className="min-h-[38px] px-2.5 py-1 rounded-xl border border-slate-300 dark:border-white/[0.1] bg-white dark:bg-[#1B2436] text-xs"
-                    >
-                      <option value="Planejado">Planejado</option>
-                      <option value="Em execução">Em execução</option>
-                      <option value="Concluído">Concluído</option>
-                      <option value="Reagendado">Reagendado</option>
-                    </select>
+                      options={[
+                        { value: 'Planejado', label: 'Planejado' },
+                        { value: 'Em execução', label: 'Em execução' },
+                        { value: 'Concluído', label: 'Concluído' },
+                        { value: 'Reagendado', label: 'Reagendado' },
+                      ]}
+                      className="!min-h-[38px] px-2.5 py-1 text-xs w-36"
+                    />
                     <button
                       type="button"
                       onClick={() => {

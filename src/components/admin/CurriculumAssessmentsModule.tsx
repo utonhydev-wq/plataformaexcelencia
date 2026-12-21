@@ -15,6 +15,7 @@ import { usePortal } from '../../services/dataStore';
 import type { Assessment, KnowledgeArea } from '../../types/academic';
 import { semanticPerformanceTextClass } from '../common/ChartPrimitives';
 import { RowActionsMenu } from '../common/RowActionsMenu';
+import { CustomSelect } from '../CustomSelect';
 import { SlideOverDrawer } from '../common/SlideOverDrawer';
 
 const INPUT_CLASS =
@@ -226,15 +227,16 @@ export function CurriculumModule() {
                   placeholder="+ Adicionar assunto ou subassunto..."
                   className={`sm:col-span-7 ${INPUT_CLASS}`}
                 />
-                <select
+                <CustomSelect
                   aria-label="Nível do assunto"
                   value={newTopicTier}
-                  onChange={(e) => setNewTopicTier(e.target.value as 'general' | 'deep')}
-                  className={`sm:col-span-3 ${INPUT_CLASS}`}
-                >
-                  <option value="general">Visão Geral</option>
-                  <option value="deep">Aprofundado</option>
-                </select>
+                  onChange={(val) => setNewTopicTier(val as 'general' | 'deep')}
+                  options={[
+                    { value: 'general', label: 'Visão Geral' },
+                    { value: 'deep', label: 'Aprofundado' },
+                  ]}
+                  className="sm:col-span-3 w-full"
+                />
                 <button
                   type="submit"
                   className="sm:col-span-2 min-h-[44px] px-3 py-2 rounded-xl bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] text-white text-xs font-semibold cursor-pointer"
@@ -398,18 +400,19 @@ export function CurriculumModule() {
             <label htmlFor="new-sub-area" className="block text-xs font-medium text-slate-600 dark:text-[#94A3B8] mb-1">
               Área do conhecimento
             </label>
-            <select
+            <CustomSelect
               id="new-sub-area"
               value={newSubjectArea}
-              onChange={(e) => setNewSubjectArea(e.target.value as KnowledgeArea)}
-              className={INPUT_CLASS}
-            >
-              <option value="Linguagens">Linguagens</option>
-              <option value="Ciências Humanas">Ciências Humanas</option>
-              <option value="Ciências da Natureza">Ciências da Natureza</option>
-              <option value="Matemática">Matemática</option>
-              <option value="Redação">Redação</option>
-            </select>
+              onChange={(val) => setNewSubjectArea(val as KnowledgeArea)}
+              options={[
+                { value: 'Linguagens', label: 'Linguagens' },
+                { value: 'Ciências Humanas', label: 'Ciências Humanas' },
+                { value: 'Ciências da Natureza', label: 'Ciências da Natureza' },
+                { value: 'Matemática', label: 'Matemática' },
+                { value: 'Redação', label: 'Redação' },
+              ]}
+              className="w-full"
+            />
           </div>
           <div>
             <label htmlFor="new-sub-color" className="block text-xs font-medium text-slate-600 dark:text-[#94A3B8] mb-1">
@@ -659,36 +662,26 @@ export function AssessmentsModule({ selectedStudentId }: { selectedStudentId: st
               <label htmlFor="as-st" className="block text-xs text-slate-500 dark:text-[#94A3B8] mb-1">
                 Aluno
               </label>
-              <select
+              <CustomSelect
                 id="as-st"
                 value={selectedStudentId !== 'all' ? selectedStudentId : studentId}
                 disabled={selectedStudentId !== 'all'}
-                onChange={(e) => setStudentId(e.target.value)}
-                className={INPUT_CLASS}
-              >
-                {state.students.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.fullName}
-                  </option>
-                ))}
-              </select>
+                onChange={setStudentId}
+                options={state.students.map((s) => ({ value: s.id, label: s.fullName }))}
+                className="w-full"
+              />
             </div>
             <div>
               <label htmlFor="as-sub" className="block text-xs text-slate-500 dark:text-[#94A3B8] mb-1">
                 Disciplina
               </label>
-              <select
+              <CustomSelect
                 id="as-sub"
                 value={subjectId}
-                onChange={(e) => setSubjectId(e.target.value)}
-                className={INPUT_CLASS}
-              >
-                {state.subjects.map((sub) => (
-                  <option key={sub.id} value={sub.id}>
-                    {sub.name}
-                  </option>
-                ))}
-              </select>
+                onChange={setSubjectId}
+                options={state.subjects.map((sub) => ({ value: sub.id, label: sub.name }))}
+                className="w-full"
+              />
             </div>
           </div>
 
@@ -712,18 +705,19 @@ export function AssessmentsModule({ selectedStudentId }: { selectedStudentId: st
               <label htmlFor="as-type" className="block text-xs text-slate-500 dark:text-[#94A3B8] mb-1">
                 Tipo
               </label>
-              <select
+              <CustomSelect
                 id="as-type"
                 value={assessmentType}
-                onChange={(e) => setAssessmentType(e.target.value as Assessment['assessmentType'])}
-                className={INPUT_CLASS}
-              >
-                <option value="Prova">Prova</option>
-                <option value="Simulado">Simulado</option>
-                <option value="Lista Avaliativa">Lista Avaliativa</option>
-                <option value="Diagnóstico">Diagnóstico</option>
-                <option value="Recuperação">Recuperação</option>
-              </select>
+                onChange={(val) => setAssessmentType(val as Assessment['assessmentType'])}
+                options={[
+                  { value: 'Prova', label: 'Prova' },
+                  { value: 'Simulado', label: 'Simulado' },
+                  { value: 'Lista Avaliativa', label: 'Lista Avaliativa' },
+                  { value: 'Diagnóstico', label: 'Diagnóstico' },
+                  { value: 'Recuperação', label: 'Recuperação' },
+                ]}
+                className="w-full"
+              />
             </div>
             <div>
               <label htmlFor="as-date" className="block text-xs text-slate-500 dark:text-[#94A3B8] mb-1">
