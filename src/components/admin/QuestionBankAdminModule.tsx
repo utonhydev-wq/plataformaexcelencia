@@ -56,6 +56,8 @@ import {
 } from '../../utils/numericInputUtils';
 import {
   AREA_SUBJECT_SUGGESTIONS,
+  buildProfessorAttemptsAreaBreakdown,
+  buildStudentQuestionsAreaBreakdown,
   computeProfessorAttemptStats,
   computeStudentQuestionStats,
   ENEM_OFFICIAL_YEARS,
@@ -66,6 +68,7 @@ import {
   type StudentAnswerEditStatus,
 } from '../../utils/questionBankUtils';
 import { ImageLightbox } from '../common/ImageLightbox';
+import { QuestionAccuracyChartCard } from '../common/QuestionAccuracyChartCard';
 import { QuestionCardRenderer } from '../common/QuestionCardRenderer';
 import { RowActionsMenu } from '../common/RowActionsMenu';
 import { SlideOverDrawer } from '../common/SlideOverDrawer';
@@ -318,24 +321,43 @@ export function QuestionBankAdminModule({
     }
   }, [selectedStudentId, activeStudents, aiTargetStudentId]);
 
-  // Hidrata metadados das questões vinculadas às respostas dos alunos quando a aba estiver aberta
+  // Controla IDs já solicitados para hidratação, evitando rebuscas redundantes ou loops em questões removidas
+  const requestedHydrationIdsRef = useRef<Set<string>>(new Set());
+
+  // Hidrata metadados (Área ENEM, disciplina, enunciado) das questões vinculadas às respostas
+  // dos alunos e aos testes privados do professor para manter gráficos e listas sempre completos
   useEffect(() => {
-    if (activeTab !== 'student_answers') return;
     const knownIds = new Set<string>([
       ...bankItems.map((q) => q.id),
       ...aiGeneratedPreview.map((q) => q.id),
       ...Object.keys(hydratedQuestionsById),
     ]);
-    const missingIds = Array.from(
-      new Set(studentQuestionRecords.map((r) => r.questionId).filter((id) => !knownIds.has(id)))
+    const neededIds = new Set<string>();
+    for (const rec of studentQuestionRecords) {
+      if (rec.selectedOption !== null || activeTab === 'student_answers') {
+        neededIds.add(rec.questionId);
+      }
+    }
+    for (const att of professorAttempts) {
+      neededIds.add(att.questionId);
+    }
+
+    const missingIds = Array.from(neededIds).filter(
+      (id) => !knownIds.has(id) && !requestedHydrationIdsRef.current.has(id)
     );
     if (missingIds.length === 0) return;
 
+    for (const id of missingIds) {
+      requestedHydrationIdsRef.current.add(id);
+    }
+
     let active = true;
-    setHydratingAnswers(true);
+    if (activeTab === 'student_answers') {
+      setHydratingAnswers(true);
+    }
     void fetchQuestionBankItemsByIds(missingIds)
       .then((items) => {
-        if (!active) return;
+        if (!active || items.length === 0) return;
         setHydratedQuestionsById((prev) => {
           const next = { ...prev };
           for (const item of items) {
@@ -350,7 +372,14 @@ export function QuestionBankAdminModule({
     return () => {
       active = false;
     };
-  }, [activeTab, studentQuestionRecords, bankItems, aiGeneratedPreview, hydratedQuestionsById]);
+  }, [
+    activeTab,
+    studentQuestionRecords,
+    professorAttempts,
+    bankItems,
+    aiGeneratedPreview,
+    hydratedQuestionsById,
+  ]);
 
   const questionLookupMap = useMemo(() => {
     const map = new Map<string, QuestionBankItem>();
@@ -359,6 +388,40 @@ export function QuestionBankAdminModule({
     for (const q of aiGeneratedPreview) map.set(q.id, q);
     return map;
   }, [hydratedQuestionsById, bankItems, aiGeneratedPreview]);
+
+  // Dados exclusivos do Card 1 (Turma / Aluno selecionado em student_questions)
+  const selectedTopStudent = useMemo(
+    () =>
+      selectedStudentId !== 'all'
+        ? state.students.find((s) => s.id === selectedStudentId) ?? null
+        : null,
+    [selectedStudentId, state.students]
+  );
+
+  const classAreaBreakdown = useMemo(() => {
+    const allowedStudentIds =
+      selectedStudentId !== 'all'
+        ? selectedTopStudent
+          ? [selectedTopStudent.id, selectedTopStudent.authUid].filter(Boolean)
+          : [selectedStudentId]
+        : null;
+
+    return buildStudentQuestionsAreaBreakdown({
+      records: studentQuestionRecords,
+      questionsById: questionLookupMap,
+      allowedStudentIds,
+    });
+  }, [studentQuestionRecords, questionLookupMap, selectedStudentId, selectedTopStudent]);
+
+  // Dados exclusivos do Card 2 (Tentativas privadas do Professor em professor_question_attempts)
+  const professorAreaBreakdown = useMemo(
+    () =>
+      buildProfessorAttemptsAreaBreakdown({
+        attempts: professorAttempts,
+        questionsById: questionLookupMap,
+      }),
+    [professorAttempts, questionLookupMap]
+  );
 
   const studentByAnyId = useMemo(() => {
     const map = new Map<string, (typeof state.students)[number]>();
@@ -857,6 +920,58 @@ export function QuestionBankAdminModule({
   return (
     <div className="space-y-5 min-w-0">
       {/* ================================================================= */}
+      {/* GRÁFICOS DE ACERTOS E ERROS POR ÁREA DO ENEM (TURMA vs. PROFESSOR) */}
+      {/* ================================================================= */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 min-w-0">
+        <QuestionAccuracyChartCard
+          title="Acertos e Erros da Turma"
+          subtitle={
+            selectedTopStudent
+              ? `Respostas de ${selectedTopStudent.fullName.replace(' (Demo)', '')} por área do ENEM`
+              : 'Respostas de todos os alunos no Banco de Questões por área do ENEM'
+          }
+          rows={classAreaBreakdown.rows}
+          answeredCount={classAreaBreakdown.answeredCount}
+          correctCount={classAreaBreakdown.correctCount}
+          wrongCount={classAreaBreakdown.wrongCount}
+          accuracyPct={classAreaBreakdown.accuracyPct}
+          emptyTitle={
+            selectedTopStudent
+              ? 'Nenhuma questão respondida por este aluno'
+              : 'Nenhuma resposta da turma registrada'
+          }
+          emptyDescription={
+            selectedTopStudent
+              ? 'Assim que o aluno responder questões do banco, os acertos e erros por área aparecerão aqui.'
+              : 'Envie questões do banco aos alunos ou aguarde as primeiras resoluções para visualizar o gráfico por área.'
+          }
+        />
+
+        <QuestionAccuracyChartCard
+          title="Meus Acertos e Erros (Professor)"
+          subtitle="Resolução privada para testes no banco — não entra nas médias dos alunos"
+          rows={professorAreaBreakdown.rows}
+          answeredCount={professorAreaBreakdown.answeredCount}
+          correctCount={professorAreaBreakdown.correctCount}
+          wrongCount={professorAreaBreakdown.wrongCount}
+          accuracyPct={professorAreaBreakdown.accuracyPct}
+          headerAction={
+            <button
+              type="button"
+              disabled={professorAreaBreakdown.answeredCount === 0}
+              onClick={() => setClearTestsModalOpen(true)}
+              className="min-h-[36px] px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white hover:bg-slate-50 dark:bg-[#1B2436] dark:hover:bg-[#232F46] disabled:opacity-40 disabled:cursor-not-allowed text-[11px] sm:text-xs font-semibold text-slate-600 dark:text-slate-300 inline-flex items-center gap-1.5 cursor-pointer color-transition whitespace-nowrap"
+            >
+              <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+              <span>Limpar meus testes</span>
+            </button>
+          }
+          emptyTitle="Nenhum teste respondido ainda"
+          emptyDescription="Responda qualquer questão no Banco Geral clicando nas alternativas A–E para acompanhar seu desempenho privado por área."
+        />
+      </div>
+
+      {/* ================================================================= */}
       {/* SUB-ABA 1: GERAR COM IA (GEMINI)                                  */}
       {/* ================================================================= */}
       {activeTab === 'ai' && (
@@ -1262,45 +1377,6 @@ export function QuestionBankAdminModule({
       {/* ================================================================= */}
       {activeTab === 'bank' && (
         <div className="space-y-5 min-w-0">
-          {/* Resumo compacto de desempenho privado do professor */}
-          <div className={`${CARD_CLASS} px-4 py-3.5 sm:px-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3.5 min-w-0`}>
-            <div className="min-w-0">
-              <div className="text-xs font-bold text-[#0F172A] dark:text-[#F8FAFC]">
-                Seu Modo Interativo de Resolução
-              </div>
-              <p className="text-[11px] text-slate-500 dark:text-[#94A3B8] mt-0.5">
-                Teste as questões clicando nas alternativas A–E. Seus testes são privados e não entram nas médias dos alunos.
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 shrink-0">
-              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 text-xs font-mono tabular-nums">
-                <span className="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/[0.08] text-[#0F172A] dark:text-[#F8FAFC] font-semibold">
-                  Respondidas: {professorStats.answeredCount}
-                </span>
-                <span className="px-2.5 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200/80 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-300 font-semibold">
-                  Acertos: {professorStats.correctCount}
-                </span>
-                <span className="px-2.5 py-1.5 rounded-xl bg-rose-50 dark:bg-rose-500/15 border border-rose-200/80 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 font-semibold">
-                  Erros: {professorStats.wrongCount}
-                </span>
-                <span className="px-2.5 py-1.5 rounded-xl bg-indigo-50 dark:bg-[#3B49DF]/20 border border-indigo-200/80 dark:border-[#3B49DF]/35 text-[#241EA8] dark:text-[#A5B4FC] font-semibold">
-                  {professorStats.accuracyPct}% de acerto
-                </span>
-              </div>
-
-              <button
-                type="button"
-                disabled={professorStats.answeredCount === 0}
-                onClick={() => setClearTestsModalOpen(true)}
-                className="min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white hover:bg-slate-50 dark:bg-[#1B2436] dark:hover:bg-[#232F46] disabled:opacity-40 disabled:cursor-not-allowed text-xs font-semibold text-slate-600 dark:text-slate-300 inline-flex items-center gap-1.5 cursor-pointer color-transition whitespace-nowrap"
-              >
-                <RotateCcw className="w-3.5 h-3.5 shrink-0" />
-                <span>Limpar meus testes</span>
-              </button>
-            </div>
-          </div>
-
           <div className={`${CARD_CLASS} p-4 sm:p-5 space-y-3 min-w-0`}>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
               <div className="sm:col-span-2 lg:col-span-1 relative min-w-0">

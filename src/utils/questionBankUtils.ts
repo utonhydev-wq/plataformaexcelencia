@@ -629,3 +629,146 @@ export const DEMO_STUDENT_QUESTIONS_SEED: StudentQuestionRecord[] = [
   },
 ];
 
+export interface QuestionAreaBreakdownRow {
+  area: QuestionBankArea;
+  acertos: number;
+  erros: number;
+  total: number;
+  accuracyPct: number;
+}
+
+export interface QuestionAreaBreakdownSummary {
+  answeredCount: number;
+  correctCount: number;
+  wrongCount: number;
+  accuracyPct: number;
+  rows: QuestionAreaBreakdownRow[];
+}
+
+function resolveQuestionArea(
+  questionId: string,
+  questionsById:
+    | Map<string, Pick<QuestionBankItem, 'area'>>
+    | Record<string, Pick<QuestionBankItem, 'area'>>
+): QuestionBankArea | null {
+  const item =
+    questionsById instanceof Map ? questionsById.get(questionId) : questionsById[questionId];
+  if (!item) return null;
+  return QUESTION_BANK_AREAS.includes(item.area) ? item.area : null;
+}
+
+function finalizeAreaBreakdown(
+  countsByArea: Record<QuestionBankArea, { acertos: number; erros: number }>,
+  answeredCount: number,
+  correctCount: number
+): QuestionAreaBreakdownSummary {
+  const wrongCount = Math.max(0, answeredCount - correctCount);
+  const accuracyPct = answeredCount > 0 ? Math.round((correctCount / answeredCount) * 100) : 0;
+
+  const rows: QuestionAreaBreakdownRow[] = QUESTION_BANK_AREAS.map((area) => {
+    const { acertos, erros } = countsByArea[area];
+    const total = acertos + erros;
+    return {
+      area,
+      acertos,
+      erros,
+      total,
+      accuracyPct: total > 0 ? Math.round((acertos / total) * 100) : 0,
+    };
+  });
+
+  return {
+    answeredCount,
+    correctCount,
+    wrongCount,
+    accuracyPct,
+    rows,
+  };
+}
+
+/**
+ * Agrega acertos e erros EXCLUSIVAMENTE de respostas dos alunos (`student_questions`)
+ * por Área do ENEM, respeitando filtro opcional de aluno(s) e ignorando pendentes.
+ */
+export function buildStudentQuestionsAreaBreakdown(params: {
+  records: StudentQuestionRecord[];
+  questionsById:
+    | Map<string, Pick<QuestionBankItem, 'area'>>
+    | Record<string, Pick<QuestionBankItem, 'area'>>;
+  allowedStudentIds?: Array<string | null | undefined> | null;
+}): QuestionAreaBreakdownSummary {
+  const countsByArea: Record<QuestionBankArea, { acertos: number; erros: number }> = {
+    Linguagens: { acertos: 0, erros: 0 },
+    Humanas: { acertos: 0, erros: 0 },
+    Natureza: { acertos: 0, erros: 0 },
+    Matemática: { acertos: 0, erros: 0 },
+  };
+
+  const allowedSet =
+    params.allowedStudentIds && params.allowedStudentIds.length > 0
+      ? new Set(params.allowedStudentIds.filter((id): id is string => Boolean(id)))
+      : null;
+
+  let answeredCount = 0;
+  let correctCount = 0;
+
+  for (const record of params.records) {
+    if (allowedSet && !allowedSet.has(record.studentId)) continue;
+    if (record.selectedOption === null) continue;
+
+    answeredCount += 1;
+    const isHit = record.isCorrect === true;
+    if (isHit) correctCount += 1;
+
+    const area = resolveQuestionArea(record.questionId, params.questionsById);
+    if (area) {
+      if (isHit) {
+        countsByArea[area].acertos += 1;
+      } else {
+        countsByArea[area].erros += 1;
+      }
+    }
+  }
+
+  return finalizeAreaBreakdown(countsByArea, answeredCount, correctCount);
+}
+
+/**
+ * Agrega acertos e erros EXCLUSIVAMENTE das tentativas privadas do professor
+ * (`professor_question_attempts`) por Área do ENEM, nunca misturando com alunos.
+ */
+export function buildProfessorAttemptsAreaBreakdown(params: {
+  attempts: ProfessorQuestionAttempt[];
+  questionsById:
+    | Map<string, Pick<QuestionBankItem, 'area'>>
+    | Record<string, Pick<QuestionBankItem, 'area'>>;
+}): QuestionAreaBreakdownSummary {
+  const countsByArea: Record<QuestionBankArea, { acertos: number; erros: number }> = {
+    Linguagens: { acertos: 0, erros: 0 },
+    Humanas: { acertos: 0, erros: 0 },
+    Natureza: { acertos: 0, erros: 0 },
+    Matemática: { acertos: 0, erros: 0 },
+  };
+
+  let answeredCount = 0;
+  let correctCount = 0;
+
+  for (const attempt of params.attempts) {
+    answeredCount += 1;
+    const isHit = attempt.isCorrect === true;
+    if (isHit) correctCount += 1;
+
+    const area = resolveQuestionArea(attempt.questionId, params.questionsById);
+    if (area) {
+      if (isHit) {
+        countsByArea[area].acertos += 1;
+      } else {
+        countsByArea[area].erros += 1;
+      }
+    }
+  }
+
+  return finalizeAreaBreakdown(countsByArea, answeredCount, correctCount);
+}
+
+

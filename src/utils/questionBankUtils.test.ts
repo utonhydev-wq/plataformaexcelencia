@@ -2,13 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildProfessorAttemptDocId,
+  buildProfessorAttemptsAreaBreakdown,
   buildStudentQuestionDocId,
   buildStudentQuestionFeeds,
+  buildStudentQuestionsAreaBreakdown,
   computeCombinedStudentQuestionMetrics,
   computeProfessorAttemptStats,
   computeQuestionFingerprintClient,
   computeStudentQuestionStats,
   DEMO_QUESTION_BANK_SEED,
+  DEMO_STUDENT_QUESTIONS_SEED,
   filterQuestionBankItems,
   isSafeHttpUrl,
   normalizeStatementForFingerprint,
@@ -302,4 +305,118 @@ test('computeCombinedStudentQuestionMetrics recalculates cleanly on edit/delete 
   assert.equal(afterRemoval.correctAnswers, 9);
   assert.equal(afterRemoval.accuracyPct, 82);
 });
+
+test('buildStudentQuestionsAreaBreakdown aggregates hits and misses by ENEM area, ignores pending, and isolates students', () => {
+  const questionsById = new Map(DEMO_QUESTION_BANK_SEED.map((q) => [q.id, q]));
+
+  // All students in DEMO_STUDENT_QUESTIONS_SEED:
+  // demo-student-1: Matemática (hit), Natureza (miss)
+  // demo-student-2: Natureza (hit), Humanas (pending -> ignored)
+  const allStudents = buildStudentQuestionsAreaBreakdown({
+    records: DEMO_STUDENT_QUESTIONS_SEED,
+    questionsById,
+  });
+
+  assert.equal(allStudents.answeredCount, 3);
+  assert.equal(allStudents.correctCount, 2);
+  assert.equal(allStudents.wrongCount, 1);
+  assert.equal(allStudents.accuracyPct, 67);
+  assert.deepEqual(
+    allStudents.rows.map((r) => r.area),
+    ['Linguagens', 'Humanas', 'Natureza', 'Matemática']
+  );
+
+  const naturezaAll = allStudents.rows.find((r) => r.area === 'Natureza');
+  assert.deepEqual(naturezaAll, {
+    area: 'Natureza',
+    acertos: 1,
+    erros: 1,
+    total: 2,
+    accuracyPct: 50,
+  });
+
+  const mathAll = allStudents.rows.find((r) => r.area === 'Matemática');
+  assert.deepEqual(mathAll, {
+    area: 'Matemática',
+    acertos: 1,
+    erros: 0,
+    total: 1,
+    accuracyPct: 100,
+  });
+
+  // Pending question in Humanas must not count as hit or miss
+  const humanasAll = allStudents.rows.find((r) => r.area === 'Humanas');
+  assert.deepEqual(humanasAll, {
+    area: 'Humanas',
+    acertos: 0,
+    erros: 0,
+    total: 0,
+    accuracyPct: 0,
+  });
+
+  // Strict single-student filter (must never leak demo-student-2)
+  const onlyStudent1 = buildStudentQuestionsAreaBreakdown({
+    records: DEMO_STUDENT_QUESTIONS_SEED,
+    questionsById,
+    allowedStudentIds: ['demo-student-1', 'uid-student-1'],
+  });
+  assert.equal(onlyStudent1.answeredCount, 2);
+  assert.equal(onlyStudent1.correctCount, 1);
+  assert.equal(onlyStudent1.wrongCount, 1);
+  assert.equal(onlyStudent1.accuracyPct, 50);
+  assert.equal(onlyStudent1.rows.find((r) => r.area === 'Natureza')?.acertos, 0);
+  assert.equal(onlyStudent1.rows.find((r) => r.area === 'Natureza')?.erros, 1);
+});
+
+test('buildProfessorAttemptsAreaBreakdown aggregates strictly professor attempts across all 4 ENEM areas', () => {
+  const questionsById = new Map(DEMO_QUESTION_BANK_SEED.map((q) => [q.id, q]));
+  const attempts: ProfessorQuestionAttempt[] = [
+    {
+      id: 'prof_enem-2022-48',
+      professorUid: 'prof_1',
+      questionId: 'enem-2022-48', // Humanas
+      selectedOption: 'B',
+      correctOption: 'B',
+      isCorrect: true,
+      answeredAt: '2027-05-18T10:00:00.000Z',
+      updatedAt: '2027-05-18T10:00:00.000Z',
+    },
+    {
+      id: 'prof_9f8e7d6c5b4a3210fedcba98',
+      professorUid: 'prof_1',
+      questionId: '9f8e7d6c5b4a3210fedcba98', // Linguagens
+      selectedOption: 'D',
+      correctOption: 'A',
+      isCorrect: false,
+      answeredAt: '2027-05-18T10:05:00.000Z',
+      updatedAt: '2027-05-18T10:05:00.000Z',
+    },
+  ];
+
+  const breakdown = buildProfessorAttemptsAreaBreakdown({
+    attempts,
+    questionsById,
+  });
+
+  assert.equal(breakdown.answeredCount, 2);
+  assert.equal(breakdown.correctCount, 1);
+  assert.equal(breakdown.wrongCount, 1);
+  assert.equal(breakdown.accuracyPct, 50);
+  assert.equal(breakdown.rows.find((r) => r.area === 'Humanas')?.acertos, 1);
+  assert.equal(breakdown.rows.find((r) => r.area === 'Linguagens')?.erros, 1);
+  assert.equal(breakdown.rows.find((r) => r.area === 'Matemática')?.total, 0);
+
+  // Empty state returns all 4 ENEM areas zeroed
+  const empty = buildProfessorAttemptsAreaBreakdown({
+    attempts: [],
+    questionsById,
+  });
+  assert.equal(empty.answeredCount, 0);
+  assert.equal(empty.rows.length, 4);
+  assert.equal(
+    empty.rows.every((r) => r.acertos === 0 && r.erros === 0 && r.total === 0),
+    true
+  );
+});
+
 

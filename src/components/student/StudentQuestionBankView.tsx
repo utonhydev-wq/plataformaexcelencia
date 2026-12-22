@@ -25,11 +25,13 @@ import type {
 } from '../../types/academic';
 import {
   buildStudentQuestionFeeds,
+  buildStudentQuestionsAreaBreakdown,
   computeStudentQuestionStats,
   QUESTION_BANK_AREAS,
 } from '../../utils/questionBankUtils';
 import { CustomSelect } from '../CustomSelect';
 import { ImageLightbox } from '../common/ImageLightbox';
+import { QuestionAccuracyChartCard } from '../common/QuestionAccuracyChartCard';
 import { QuestionCardRenderer } from '../common/QuestionCardRenderer';
 
 const CARD_CLASS =
@@ -178,6 +180,20 @@ export function StudentQuestionBankView({
 
   const stats = useMemo(() => computeStudentQuestionStats(studentRecords), [studentRecords]);
 
+  // Gráfico individual isolado estritamente às respostas do aluno logado
+  const studentAreaBreakdown = useMemo(() => {
+    const questionsById = new Map<string, QuestionBankItem>();
+    for (const q of mergedQuestions) {
+      questionsById.set(q.id, q);
+    }
+    const allowedIds = Array.from(new Set([studentUid, student.id].filter(Boolean)));
+    return buildStudentQuestionsAreaBreakdown({
+      records: studentRecords,
+      questionsById,
+      allowedStudentIds: allowedIds,
+    });
+  }, [mergedQuestions, studentRecords, studentUid, student.id]);
+
   const handleSubmitAnswer = async (
     question: QuestionBankItem,
     selectedOption: QuestionOptionLetter
@@ -222,26 +238,29 @@ export function StudentQuestionBankView({
 
   return (
     <div className="space-y-5 min-w-0">
-      {/* Cabeçalho e KPIs enxutos */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 min-w-0">
-        <div className="min-w-0">
-          <h2 className="text-lg sm:text-xl font-bold tracking-tight text-[#0F172A] dark:text-[#F8FAFC]">
-            Questões ENEM
-          </h2>
-          <p className="text-xs text-slate-500 dark:text-[#94A3B8] mt-0.5">
-            Resolva listas enviadas pelo Prof. Felipe Henry e pratique questões inéditas do Banco Geral.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 text-xs font-mono tabular-nums">
-          <span className="px-3 py-1.5 rounded-xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-white/[0.08] text-[#0F172A] dark:text-[#F8FAFC] font-semibold">
-            {stats.answeredCount} respondida(s)
-          </span>
-          <span className="px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200/80 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-300 font-semibold">
-            {stats.accuracyPct}% de acerto ({stats.correctCount}/{stats.answeredCount})
-          </span>
-        </div>
+      {/* Cabeçalho */}
+      <div className="min-w-0">
+        <h2 className="text-lg sm:text-xl font-bold tracking-tight text-[#0F172A] dark:text-[#F8FAFC]">
+          Questões ENEM
+        </h2>
+        <p className="text-xs text-slate-500 dark:text-[#94A3B8] mt-0.5">
+          Resolva listas enviadas pelo Prof. Felipe Henry e pratique questões inéditas do Banco Geral.
+        </p>
       </div>
+
+      {/* Gráfico individual: Meu Desempenho nas Questões */}
+      <QuestionAccuracyChartCard
+        title="Meu Desempenho nas Questões"
+        subtitle="Distribuição dos seus acertos e erros por área do ENEM"
+        rows={studentAreaBreakdown.rows}
+        answeredCount={studentAreaBreakdown.answeredCount}
+        correctCount={studentAreaBreakdown.correctCount}
+        wrongCount={studentAreaBreakdown.wrongCount}
+        accuracyPct={studentAreaBreakdown.accuracyPct}
+        showAnsweredPill
+        emptyTitle="Nenhuma questão respondida ainda"
+        emptyDescription="Responda suas primeiras questões para acompanhar sua evolução por área."
+      />
 
       {/* Sub-abas: Para Responder | Respondidas (+ Lotes Registrados se houver) */}
       <div
