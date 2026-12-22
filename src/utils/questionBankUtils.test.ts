@@ -1,16 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildProfessorAttemptDocId,
   buildStudentQuestionDocId,
   buildStudentQuestionFeeds,
+  computeCombinedStudentQuestionMetrics,
+  computeProfessorAttemptStats,
   computeQuestionFingerprintClient,
   computeStudentQuestionStats,
   DEMO_QUESTION_BANK_SEED,
   filterQuestionBankItems,
   isSafeHttpUrl,
   normalizeStatementForFingerprint,
+  resolveEditedStudentAnswer,
 } from './questionBankUtils';
-import type { StudentQuestionRecord } from '../types/academic';
+import type {
+  ProfessorQuestionAttempt,
+  QuestionLog,
+  StudentQuestionRecord,
+} from '../types/academic';
 
 test('normalizeStatementForFingerprint strips accents, punctuation, casing, and extra spaces', () => {
   const a = normalizeStatementForFingerprint('  Qual é a FUNÇÃO da água, segundo o texto?! ');
@@ -103,3 +111,195 @@ test('buildStudentQuestionFeeds prioritizes professor assignments and excludes a
   assert.equal(stats.accuracyPct, 100);
   assert.equal(stats.pendingAssignedCount, 1);
 });
+
+test('buildProfessorAttemptDocId generates deterministic {professorUid}_{questionId} key', () => {
+  assert.equal(
+    buildProfessorAttemptDocId('profUid123', 'enem-2023-136'),
+    'profUid123_enem-2023-136'
+  );
+  assert.equal(
+    buildProfessorAttemptDocId('prof/uid@evil', 'q:99'),
+    'profuidevil_q99'
+  );
+});
+
+test('computeProfessorAttemptStats computes hit/miss totals and accuracy percentage accurately', () => {
+  const attempts: ProfessorQuestionAttempt[] = [
+    {
+      id: 'p1_q1',
+      professorUid: 'p1',
+      questionId: 'q1',
+      selectedOption: 'C',
+      correctOption: 'C',
+      isCorrect: true,
+      answeredAt: '2027-05-10T10:00:00.000Z',
+      updatedAt: '2027-05-10T10:00:00.000Z',
+    },
+    {
+      id: 'p1_q2',
+      professorUid: 'p1',
+      questionId: 'q2',
+      selectedOption: 'A',
+      correctOption: 'B',
+      isCorrect: false,
+      answeredAt: '2027-05-10T10:05:00.000Z',
+      updatedAt: '2027-05-10T10:05:00.000Z',
+    },
+    {
+      id: 'p1_q3',
+      professorUid: 'p1',
+      questionId: 'q3',
+      selectedOption: 'E',
+      correctOption: 'E',
+      isCorrect: true,
+      answeredAt: '2027-05-10T10:10:00.000Z',
+      updatedAt: '2027-05-10T10:10:00.000Z',
+    },
+  ];
+
+  const stats = computeProfessorAttemptStats(attempts);
+  assert.equal(stats.answeredCount, 3);
+  assert.equal(stats.correctCount, 2);
+  assert.equal(stats.wrongCount, 1);
+  assert.equal(stats.accuracyPct, 67);
+
+  const emptyStats = computeProfessorAttemptStats([]);
+  assert.deepEqual(emptyStats, {
+    answeredCount: 0,
+    correctCount: 0,
+    wrongCount: 0,
+    accuracyPct: 0,
+  });
+});
+
+test('resolveEditedStudentAnswer handles Acerto, Erro, and Voltar para Pendente consistently', () => {
+  const toCorrect = resolveEditedStudentAnswer({
+    statusMode: 'correct',
+    selectedOption: 'A',
+    correctOption: 'C',
+  });
+  assert.deepEqual(toCorrect, {
+    selectedOption: 'C',
+    isCorrect: true,
+    resetToPending: false,
+  });
+
+  const toWrongExplicit = resolveEditedStudentAnswer({
+    statusMode: 'wrong',
+    selectedOption: 'D',
+    correctOption: 'C',
+  });
+  assert.deepEqual(toWrongExplicit, {
+    selectedOption: 'D',
+    isCorrect: false,
+    resetToPending: false,
+  });
+
+  // If marked as Erro while option equals correctOption, picks a valid incorrect option
+  const toWrongAuto = resolveEditedStudentAnswer({
+    statusMode: 'wrong',
+    selectedOption: 'A',
+    correctOption: 'A',
+  });
+  assert.equal(toWrongAuto.isCorrect, false);
+  assert.equal(toWrongAuto.resetToPending, false);
+  assert.notEqual(toWrongAuto.selectedOption, 'A');
+
+  const toPending = resolveEditedStudentAnswer({
+    statusMode: 'pending',
+    selectedOption: 'C',
+    correctOption: 'C',
+  });
+  assert.deepEqual(toPending, {
+    selectedOption: null,
+    isCorrect: null,
+    resetToPending: true,
+  });
+});
+
+test('computeCombinedStudentQuestionMetrics recalculates cleanly on edit/delete and never leaks other students', () => {
+  const manualLogs: QuestionLog[] = [
+    {
+      id: 'ql1',
+      studentId: 'st1',
+      subjectId: 'math',
+      logDate: '2027-05-10',
+      totalQuestions: 10,
+      correctAnswers: 8,
+      difficulty: 'Média',
+      sourceBoard: 'ENEM',
+      observations: '',
+      isPublished: true,
+    },
+    {
+      id: 'ql2',
+      studentId: 'st2',
+      subjectId: 'math',
+      logDate: '2027-05-11',
+      totalQuestions: 20,
+      correctAnswers: 10,
+      difficulty: 'Média',
+      sourceBoard: 'ENEM',
+      observations: '',
+      isPublished: true,
+    },
+  ];
+
+  const records: StudentQuestionRecord[] = [
+    {
+      id: 'st1__q1',
+      questionId: 'q1',
+      studentId: 'st1',
+      assignedBy: 'professor',
+      selectedOption: 'C',
+      isCorrect: true,
+      answeredAt: '2027-05-14T10:00:00.000Z',
+      createdAt: '2027-05-13T10:00:00.000Z',
+    },
+    {
+      id: 'st1__q2',
+      questionId: 'q2',
+      studentId: 'st1',
+      assignedBy: 'pratica',
+      selectedOption: 'A',
+      isCorrect: false,
+      answeredAt: '2027-05-15T10:00:00.000Z',
+      createdAt: '2027-05-15T09:50:00.000Z',
+    },
+    {
+      id: 'st1__q3',
+      questionId: 'q3',
+      studentId: 'st1',
+      assignedBy: 'professor',
+      selectedOption: null,
+      isCorrect: null,
+      answeredAt: null,
+      createdAt: '2027-05-16T10:00:00.000Z',
+    },
+  ];
+
+  const initial = computeCombinedStudentQuestionMetrics({
+    manualLogs,
+    studentQuestionRecords: records,
+    studentIds: ['st1'],
+    monthPrefix: '2027-05',
+  });
+  assert.equal(initial.totalQuestions, 12);
+  assert.equal(initial.correctAnswers, 9);
+  assert.equal(initial.wrongAnswers, 3);
+  assert.equal(initial.accuracyPct, 75);
+  assert.equal(initial.bankAnsweredCount, 2);
+  assert.equal(initial.bankCorrectCount, 1);
+
+  // After professor removes the wrong answer (st1__q2), total drops to 11 and accuracy jumps to 82%
+  const afterRemoval = computeCombinedStudentQuestionMetrics({
+    manualLogs,
+    studentQuestionRecords: records.filter((r) => r.id !== 'st1__q2'),
+    studentIds: ['st1'],
+    monthPrefix: '2027-05',
+  });
+  assert.equal(afterRemoval.totalQuestions, 11);
+  assert.equal(afterRemoval.correctAnswers, 9);
+  assert.equal(afterRemoval.accuracyPct, 82);
+});
+

@@ -35,6 +35,7 @@ import {
   formatIsoDateToBr,
   mergeAttendanceWithLiveClasses,
 } from '../../utils/liveClassUtils';
+import { computeCombinedStudentQuestionMetrics } from '../../utils/questionBankUtils';
 import { MASTERY_CELL_CLASSES } from '../admin/MasteryDifficultyProductivityModule';
 import {
   EmptyChartState,
@@ -70,7 +71,7 @@ export function StudentDashboardView({
   student: Student;
   onNavigate: (m: StudentModuleId) => void;
 }) {
-  const { state, isLoadingData } = usePortal();
+  const { state, studentQuestionRecords, isLoadingData } = usePortal();
   const chartAnim = useChartAnimationProps();
   const [selectedMonth, setSelectedMonth] = useState<string>('all');
 
@@ -90,8 +91,8 @@ export function StudentDashboardView({
     [student]
   );
   const attendance = attendanceAll.filter((a) => matchMonth(a.classDate));
-  const questions = state.questions.filter(
-    (q) => q.studentId === student.id && q.isPublished && matchMonth(q.logDate)
+  const publishedManualQuestions = state.questions.filter(
+    (q) => q.studentId === student.id && q.isPublished
   );
   const goals = state.goals.filter((g) => g.studentId === student.id && g.isPublished);
   const notices = state.notices.filter(
@@ -100,10 +101,14 @@ export function StudentDashboardView({
 
   const acad = calculateAcademicAverage(assess, essays, state.settings);
   const att = calculateAttendanceStats(attendance);
-  const totalQuestionsMonth = questions.reduce((sum, q) => sum + q.totalQuestions, 0);
-  const totalCorrectMonth = questions.reduce((sum, q) => sum + q.correctAnswers, 0);
-  const questionsAccPct =
-    totalQuestionsMonth > 0 ? Math.round((totalCorrectMonth / totalQuestionsMonth) * 100) : null;
+  const combinedQuestionMetrics = computeCombinedStudentQuestionMetrics({
+    manualLogs: publishedManualQuestions,
+    studentQuestionRecords,
+    studentIds: [student.id, student.authUid],
+    monthPrefix: selectedMonth,
+  });
+  const totalQuestionsMonth = combinedQuestionMetrics.totalQuestions;
+  const questionsAccPct = combinedQuestionMetrics.accuracyPct;
   const unreadNotices = notices.filter((n) => !n.readByStudentIds.includes(student.id));
 
   // Série unificada de evolução (avaliações em % + redações convertidas para %)

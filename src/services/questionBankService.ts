@@ -19,6 +19,7 @@ import {
 } from 'firebase/firestore';
 import { auth, db, FIRESTORE_COLLECTIONS, isFirebaseConfigured, translateFirebaseError } from '../lib/firebase';
 import type {
+  ProfessorQuestionAttempt,
   QuestionBankArea,
   QuestionBankDifficulty,
   QuestionBankItem,
@@ -27,16 +28,20 @@ import type {
 } from '../types/academic';
 import {
   buildExistingQuestionSummary,
+  buildProfessorAttemptDocId,
   buildStudentQuestionDocId,
   DEMO_QUESTION_BANK_SEED,
+  DEMO_STUDENT_QUESTIONS_SEED,
   filterQuestionBankItems,
   type QuestionBankFilters,
 } from '../utils/questionBankUtils';
 
 export const QUESTION_BANK_PAGE_SIZE = 15;
+export const STUDENT_QUESTIONS_UPDATED_EVENT = 'pe:student-questions-updated';
 
 const DEMO_BANK_STORAGE_KEY = 'pe_2027_demo_question_bank_v1';
 const DEMO_STUDENT_Q_STORAGE_KEY = 'pe_2027_demo_student_questions_v1';
+const DEMO_PROF_ATTEMPTS_STORAGE_KEY = 'pe_2027_demo_professor_question_attempts_v1';
 
 export type QuestionPageCursor = QueryDocumentSnapshot<DocumentData> | number | null;
 
@@ -64,22 +69,65 @@ function writeDemoQuestionBank(items: QuestionBankItem[]): void {
   }
 }
 
+function emitStudentQuestionsUpdated(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.dispatchEvent(new CustomEvent(STUDENT_QUESTIONS_UPDATED_EVENT));
+  } catch {
+    // ignora ambientes sem CustomEvent
+  }
+}
+
 function readDemoStudentQuestions(): StudentQuestionRecord[] {
-  if (typeof window === 'undefined') return [];
+  if (typeof window === 'undefined') return [...DEMO_STUDENT_QUESTIONS_SEED];
   try {
     const raw = window.localStorage.getItem(DEMO_STUDENT_Q_STORAGE_KEY);
-    if (!raw) return [];
+    if (!raw) {
+      window.localStorage.setItem(
+        DEMO_STUDENT_Q_STORAGE_KEY,
+        JSON.stringify(DEMO_STUDENT_QUESTIONS_SEED)
+      );
+      return [...DEMO_STUDENT_QUESTIONS_SEED];
+    }
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as StudentQuestionRecord[]) : [];
+    return Array.isArray(parsed)
+      ? (parsed as StudentQuestionRecord[])
+      : [...DEMO_STUDENT_QUESTIONS_SEED];
   } catch {
-    return [];
+    return [...DEMO_STUDENT_QUESTIONS_SEED];
   }
+}
+
+export function readDemoStudentQuestionsSnapshot(): StudentQuestionRecord[] {
+  return readDemoStudentQuestions();
 }
 
 function writeDemoStudentQuestions(records: StudentQuestionRecord[]): void {
   if (typeof window === 'undefined') return;
   try {
     window.localStorage.setItem(DEMO_STUDENT_Q_STORAGE_KEY, JSON.stringify(records));
+  } catch {
+    // ignora quota excedida no localStorage de demonstração
+  }
+  emitStudentQuestionsUpdated();
+}
+
+function readDemoProfessorAttempts(): ProfessorQuestionAttempt[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(DEMO_PROF_ATTEMPTS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as ProfessorQuestionAttempt[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeDemoProfessorAttempts(attempts: ProfessorQuestionAttempt[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(DEMO_PROF_ATTEMPTS_STORAGE_KEY, JSON.stringify(attempts));
   } catch {
     // ignora quota excedida no localStorage de demonstração
   }
@@ -637,12 +685,288 @@ export async function submitStudentQuestionAnswer(params: {
     } else {
       await setDoc(ref, nextRecord);
     }
+    emitStudentQuestionsUpdated();
     return { ok: true, record: nextRecord };
   } catch (err: unknown) {
     console.error('[questionBankService] Falha ao salvar resposta do aluno:', err);
     return {
       ok: false,
-      error: translateFirebaseError(err, 'Não foi possível salvar sua resposta no Firestore.'),
+      error: translateFirebaseError(err, 'Não foi possível salvar sua resposta.'),
+    };
+  }
+}
+
+/**
+ * Busca todas as respostas e atribuições de alunos em `student_questions`
+ * para acompanhamento e edição pelo professor.
+ */
+export async function fetchAllStudentQuestionRecords(
+  studentIdFilter?: string
+): Promise<{ records: StudentQuestionRecord[]; error?: string }> {
+  const sortRecords = (list: StudentQuestionRecord[]) =>
+    [...list].sort((a, b) =>
+      (b.answeredAt ?? b.createdAt ?? '').localeCompare(a.answeredAt ?? a.createdAt ?? '')
+    );
+
+  if (!isFirebaseConfigured || !db) {
+    const all = readDemoStudentQuestions();
+    const filtered =
+      studentIdFilter && studentIdFilter !== 'all'
+        ? all.filter((r) => r.studentId === studentIdFilter)
+        : all;
+    return { records: sortRecords(filtered) };
+  }
+
+  try {
+    const colRef = collection(db, FIRESTORE_COLLECTIONS.studentQuestions);
+    const q =
+      studentIdFilter && studentIdFilter !== 'all'
+        ? query(colRef, where('studentId', '==', studentIdFilter), limit(300))
+        : query(colRef, limit(300));
+    const snap = await getDocs(q);
+    const records = snap.docs.map(
+      (d) => ({ ...(d.data() as Record<string, unknown>), id: d.id }) as StudentQuestionRecord
+    );
+    return { records: sortRecords(records) };
+  } catch (err: unknown) {
+    console.error('[questionBankService] Erro ao listar respostas dos alunos:', err);
+    return {
+      records: [],
+      error: translateFirebaseError(err, 'Não foi possível carregar as respostas dos alunos.'),
+    };
+  }
+}
+
+/**
+ * Permite ao professor editar a alternativa marcada, alterar acerto/erro ou
+ * voltar a questão para pendente (para o aluno refazer).
+ */
+export async function adminUpdateStudentQuestionRecord(params: {
+  recordId: string;
+  selectedOption: QuestionOptionLetter | null;
+  isCorrect: boolean | null;
+  resetToPending?: boolean;
+}): Promise<{ ok: true; record: Partial<StudentQuestionRecord> } | { ok: false; error: string }> {
+  const { recordId, selectedOption, isCorrect, resetToPending } = params;
+  if (!recordId) return { ok: false, error: 'Registro inválido.' };
+
+  const patch: Partial<StudentQuestionRecord> = resetToPending
+    ? {
+        selectedOption: null,
+        isCorrect: null,
+        answeredAt: null,
+      }
+    : {
+        selectedOption,
+        isCorrect,
+        answeredAt: new Date().toISOString(),
+      };
+
+  if (!isFirebaseConfigured || !db) {
+    const all = readDemoStudentQuestions();
+    const idx = all.findIndex((r) => r.id === recordId);
+    if (idx < 0) {
+      return { ok: false, error: 'Registro de resposta não encontrado.' };
+    }
+    const updated: StudentQuestionRecord = { ...all[idx], ...patch };
+    all[idx] = updated;
+    writeDemoStudentQuestions(all);
+    return { ok: true, record: updated };
+  }
+
+  try {
+    await updateDoc(doc(db, FIRESTORE_COLLECTIONS.studentQuestions, recordId), patch);
+    emitStudentQuestionsUpdated();
+    return { ok: true, record: patch };
+  } catch (err: unknown) {
+    console.error('[questionBankService] Falha ao atualizar resposta do aluno:', err);
+    return {
+      ok: false,
+      error: translateFirebaseError(err, 'Não foi possível atualizar a resposta do aluno.'),
+    };
+  }
+}
+
+/**
+ * Remove completamente um registro de resposta de aluno (`student_questions`),
+ * atualizando imediatamente os indicadores do aluno.
+ */
+export async function adminDeleteStudentQuestionRecord(
+  recordId: string
+): Promise<{ ok: boolean; error?: string }> {
+  if (!recordId) return { ok: false, error: 'Registro inválido.' };
+
+  if (!isFirebaseConfigured || !db) {
+    const remaining = readDemoStudentQuestions().filter((r) => r.id !== recordId);
+    writeDemoStudentQuestions(remaining);
+    return { ok: true };
+  }
+
+  try {
+    await deleteDoc(doc(db, FIRESTORE_COLLECTIONS.studentQuestions, recordId));
+    emitStudentQuestionsUpdated();
+    return { ok: true };
+  } catch (err: unknown) {
+    console.error('[questionBankService] Falha ao remover resposta do aluno:', err);
+    return {
+      ok: false,
+      error: translateFirebaseError(err, 'Não foi possível remover o registro do aluno.'),
+    };
+  }
+}
+
+/**
+ * Carrega as respostas de teste privadas do professor (`professor_question_attempts`),
+ * estritamente isoladas das métricas e relatórios dos alunos.
+ */
+export async function fetchProfessorQuestionAttempts(
+  professorUid: string
+): Promise<{ attempts: ProfessorQuestionAttempt[]; error?: string }> {
+  const cleanUid = professorUid.trim();
+  if (!cleanUid) return { attempts: [] };
+
+  if (!isFirebaseConfigured || !db) {
+    const list = readDemoProfessorAttempts()
+      .filter((a) => a.professorUid === cleanUid)
+      .sort((a, b) => (b.updatedAt || b.answeredAt).localeCompare(a.updatedAt || a.answeredAt));
+    return { attempts: list };
+  }
+
+  try {
+    const colRef = collection(db, FIRESTORE_COLLECTIONS.professorQuestionAttempts);
+    const snap = await getDocs(query(colRef, where('professorUid', '==', cleanUid), limit(500)));
+    const attempts = snap.docs
+      .map(
+        (d) =>
+          ({ ...(d.data() as Record<string, unknown>), id: d.id }) as ProfessorQuestionAttempt
+      )
+      .sort((a, b) => (b.updatedAt || b.answeredAt).localeCompare(a.updatedAt || a.answeredAt));
+    return { attempts };
+  } catch (err: unknown) {
+    console.error('[questionBankService] Falha ao carregar respostas do professor:', err);
+    return {
+      attempts: [],
+      error: translateFirebaseError(err, 'Não foi possível carregar suas respostas de teste.'),
+    };
+  }
+}
+
+/**
+ * Salva ou atualiza a resposta de teste do professor em `professor_question_attempts`
+ * com ID determinístico `{professorUid}_{questionId}`.
+ */
+export async function saveProfessorQuestionAttempt(params: {
+  professorUid: string;
+  question: QuestionBankItem;
+  selectedOption: QuestionOptionLetter;
+  existingAttempt?: ProfessorQuestionAttempt | null;
+}): Promise<{ ok: true; attempt: ProfessorQuestionAttempt } | { ok: false; error: string }> {
+  const { professorUid, question, selectedOption, existingAttempt } = params;
+  const cleanUid = professorUid.trim();
+  if (!cleanUid) {
+    return { ok: false, error: 'Sessão do professor não identificada.' };
+  }
+
+  const docId = buildProfessorAttemptDocId(cleanUid, question.id);
+  const nowIso = new Date().toISOString();
+  const attempt: ProfessorQuestionAttempt = {
+    id: docId,
+    professorUid: cleanUid,
+    questionId: question.id,
+    selectedOption,
+    correctOption: question.correctOption,
+    isCorrect: selectedOption === question.correctOption,
+    answeredAt: existingAttempt?.answeredAt || nowIso,
+    updatedAt: nowIso,
+  };
+
+  if (!isFirebaseConfigured || !db) {
+    const all = readDemoProfessorAttempts();
+    const idx = all.findIndex((a) => a.id === docId);
+    if (idx >= 0) {
+      all[idx] = attempt;
+    } else {
+      all.unshift(attempt);
+    }
+    writeDemoProfessorAttempts(all);
+    return { ok: true, attempt };
+  }
+
+  try {
+    await setDoc(doc(db, FIRESTORE_COLLECTIONS.professorQuestionAttempts, docId), attempt);
+    return { ok: true, attempt };
+  } catch (err: unknown) {
+    console.error('[questionBankService] Falha ao salvar resposta do professor:', err);
+    return {
+      ok: false,
+      error: translateFirebaseError(err, 'Não foi possível salvar sua resposta.'),
+    };
+  }
+}
+
+/**
+ * Remove uma única resposta de teste do professor (`professor_question_attempts`).
+ */
+export async function deleteProfessorQuestionAttempt(
+  attemptId: string
+): Promise<{ ok: boolean; error?: string }> {
+  if (!attemptId) return { ok: false, error: 'Registro inválido.' };
+
+  if (!isFirebaseConfigured || !db) {
+    const remaining = readDemoProfessorAttempts().filter((a) => a.id !== attemptId);
+    writeDemoProfessorAttempts(remaining);
+    return { ok: true };
+  }
+
+  try {
+    await deleteDoc(doc(db, FIRESTORE_COLLECTIONS.professorQuestionAttempts, attemptId));
+    return { ok: true };
+  } catch (err: unknown) {
+    console.error('[questionBankService] Falha ao remover resposta do professor:', err);
+    return {
+      ok: false,
+      error: translateFirebaseError(err, 'Não foi possível remover sua resposta.'),
+    };
+  }
+}
+
+/**
+ * Limpa todas as respostas de teste do professor (`professor_question_attempts`).
+ */
+export async function clearAllProfessorQuestionAttempts(
+  professorUid: string
+): Promise<{ ok: boolean; deletedCount: number; error?: string }> {
+  const cleanUid = professorUid.trim();
+  if (!cleanUid) return { ok: false, deletedCount: 0, error: 'Sessão inválida.' };
+
+  if (!isFirebaseConfigured || !db) {
+    const all = readDemoProfessorAttempts();
+    const remaining = all.filter((a) => a.professorUid !== cleanUid);
+    const deletedCount = all.length - remaining.length;
+    writeDemoProfessorAttempts(remaining);
+    return { ok: true, deletedCount };
+  }
+
+  try {
+    const firestore = db;
+    const colRef = collection(firestore, FIRESTORE_COLLECTIONS.professorQuestionAttempts);
+    const snap = await getDocs(query(colRef, where('professorUid', '==', cleanUid), limit(500)));
+    const docs = snap.docs;
+    for (let i = 0; i < docs.length; i += 400) {
+      const slice = docs.slice(i, i + 400);
+      const batch = writeBatch(firestore);
+      for (const d of slice) {
+        batch.delete(d.ref);
+      }
+      await batch.commit();
+    }
+    return { ok: true, deletedCount: docs.length };
+  } catch (err: unknown) {
+    console.error('[questionBankService] Falha ao limpar testes do professor:', err);
+    return {
+      ok: false,
+      deletedCount: 0,
+      error: translateFirebaseError(err, 'Não foi possível limpar suas respostas de teste.'),
     };
   }
 }

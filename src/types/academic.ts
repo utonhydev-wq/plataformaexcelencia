@@ -584,4 +584,16 @@ export interface StudentQuestionRecord {
   createdAt: string;
 }
 
+export interface ProfessorQuestionAttempt {
+  id: string;
+  professorUid: string;
+  questionId: string;
+  selectedOption: QuestionOptionLetter;
+  correctOption: QuestionOptionLetter;
+  isCorrect: boolean;
+  answeredAt: string;
+  updatedAt: string;
+}
+
+
 

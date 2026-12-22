@@ -3,56 +3,81 @@ import {
   BookOpen,
   BookOpenCheck,
   CheckCircle2,
+  Clock,
   Database,
   Download,
   Loader2,
   Minus,
+  Pencil,
   Plus,
+  RotateCcw,
   Search,
   Send,
   Square,
+  Trash2,
   Users,
+  X,
+  XCircle,
 } from 'lucide-react';
+import { auth } from '../../lib/firebase';
 import { usePortal } from '../../services/dataStore';
 import {
+  adminDeleteStudentQuestionRecord,
+  adminUpdateStudentQuestionRecord,
   assignQuestionsToStudents,
   callFetchEnemOfficialBatchApi,
   callGenerateAiQuestionsApi,
+  clearAllProfessorQuestionAttempts,
+  deleteProfessorQuestionAttempt,
   deleteQuestionFromBank,
   fetchExistingSummariesForAi,
+  fetchProfessorQuestionAttempts,
+  fetchQuestionBankItemsByIds,
   fetchQuestionBankPage,
   QUESTION_BANK_PAGE_SIZE,
   saveEnemOfficialBatchToFirestore,
+  saveProfessorQuestionAttempt,
   saveQuestionsToBankWithDedup,
   type QuestionPageCursor,
 } from '../../services/questionBankService';
 import type {
+  ProfessorQuestionAttempt,
   QuestionBankArea,
   QuestionBankDifficulty,
   QuestionBankItem,
   QuestionBankSource,
+  QuestionOptionLetter,
+  StudentQuestionRecord,
 } from '../../types/academic';
+import { formatIsoDateToBr } from '../../utils/liveClassUtils';
 import {
   clampIntFromInput,
   sanitizeDigitsInput,
 } from '../../utils/numericInputUtils';
 import {
   AREA_SUBJECT_SUGGESTIONS,
+  computeProfessorAttemptStats,
+  computeStudentQuestionStats,
   ENEM_OFFICIAL_YEARS,
   QUESTION_BANK_AREAS,
   QUESTION_BANK_DIFFICULTIES,
+  QUESTION_OPTION_LETTERS,
+  resolveEditedStudentAnswer,
+  type StudentAnswerEditStatus,
 } from '../../utils/questionBankUtils';
 import { ImageLightbox } from '../common/ImageLightbox';
 import { QuestionCardRenderer } from '../common/QuestionCardRenderer';
-import { CustomSelect } from '../CustomSelect';
+import { RowActionsMenu } from '../common/RowActionsMenu';
 import { SlideOverDrawer } from '../common/SlideOverDrawer';
+import { CustomSelect } from '../CustomSelect';
+import { FastOpaqueModal } from '../live/LiveClassModals';
 
 const INPUT_CLASS =
-  'w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-300 dark:border-white/[0.1] bg-white dark:bg-[#1B2436] text-sm text-[#0F172A] dark:text-[#F8FAFC] placeholder:text-slate-400 dark:placeholder:text-slate-500';
+  'w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-300 dark:border-white/[0.1] bg-white dark:bg-[#1B2436] text-base sm:text-sm text-[#0F172A] dark:text-[#F8FAFC] placeholder:text-slate-400 dark:placeholder:text-slate-500';
 const CARD_CLASS =
   'bg-white dark:bg-[#111827] border border-slate-200 dark:border-white/[0.08] rounded-2xl shadow-xs dark:shadow-none';
 
-export type QuestionBankAdminSubTab = 'bank' | 'ai' | 'import' | 'logs';
+export type QuestionBankAdminSubTab = 'bank' | 'student_answers' | 'ai' | 'import' | 'logs';
 
 interface ImportProgressState {
   running: boolean;
@@ -74,15 +99,116 @@ export function QuestionBankAdminModule({
   selectedStudentId: string;
   activeTab: Exclude<QuestionBankAdminSubTab, 'logs'>;
 }) {
-  const { state, notify } = usePortal();
+  const { state, studentQuestionRecords, session, notify } = usePortal();
   const notifyError = useCallback((msg: string) => notify(msg, 'error'), [notify]);
   const activeStudents = useMemo(
     () => state.students.filter((s) => s.status === 'active'),
     [state.students]
   );
 
+  // Identificador isolado do professor para suas tentativas privadas de teste
+  const professorUid = useMemo(() => {
+    if (auth?.currentUser?.uid) return auth.currentUser.uid;
+    if (session?.email) return `prof_${session.email.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48)}`;
+    return 'prof_demo_admin';
+  }, [session?.email]);
+
   // Lightbox para imagens oficiais das questões
   const [lightbox, setLightbox] = useState<{ label: string; dataUrl: string } | null>(null);
+
+  // ========================
+  // 0. RESPOSTAS PRIVADAS DE TESTE DO PROFESSOR (ISOLADAS)
+  // ========================
+  const [professorAttempts, setProfessorAttempts] = useState<ProfessorQuestionAttempt[]>([]);
+  const [clearTestsModalOpen, setClearTestsModalOpen] = useState(false);
+  const [clearingTests, setClearingTests] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void fetchProfessorQuestionAttempts(professorUid).then((res) => {
+      if (!active) return;
+      if (!res.error) {
+        setProfessorAttempts(res.attempts);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [professorUid]);
+
+  const professorAttemptByQuestionId = useMemo(() => {
+    const map = new Map<string, ProfessorQuestionAttempt>();
+    for (const item of professorAttempts) {
+      map.set(item.questionId, item);
+    }
+    return map;
+  }, [professorAttempts]);
+
+  const professorStats = useMemo(
+    () => computeProfessorAttemptStats(professorAttempts),
+    [professorAttempts]
+  );
+
+  const handleSubmitProfessorAnswer = async (
+    question: QuestionBankItem,
+    selectedOption: QuestionOptionLetter
+  ) => {
+    const existingAttempt = professorAttemptByQuestionId.get(question.id) ?? null;
+    const res = await saveProfessorQuestionAttempt({
+      professorUid,
+      question,
+      selectedOption,
+      existingAttempt,
+    });
+    if (res.ok === false) {
+      notifyError(res.error);
+      return;
+    }
+    setProfessorAttempts((prev) => {
+      const idx = prev.findIndex((a) => a.questionId === question.id);
+      if (idx >= 0) {
+        const next = [...prev];
+        next[idx] = res.attempt;
+        return next;
+      }
+      return [res.attempt, ...prev];
+    });
+    notify(
+      res.attempt.isCorrect
+        ? `Acerto registrado no seu teste (alternativa ${selectedOption}).`
+        : `Resposta salva (${selectedOption}). Gabarito oficial: ${question.correctOption}.`,
+      res.attempt.isCorrect ? 'success' : 'warning'
+    );
+  };
+
+  const handleDeleteProfessorAttempt = async (question: QuestionBankItem) => {
+    const existingAttempt = professorAttemptByQuestionId.get(question.id);
+    if (!existingAttempt) return;
+    const res = await deleteProfessorQuestionAttempt(existingAttempt.id);
+    if (!res.ok) {
+      notifyError(res.error || 'Não foi possível remover sua resposta.');
+      return;
+    }
+    setProfessorAttempts((prev) => prev.filter((a) => a.id !== existingAttempt.id));
+    notify('Sua resposta de teste foi removida.');
+  };
+
+  const handleConfirmClearAllProfessorTests = async () => {
+    if (clearingTests) return;
+    setClearingTests(true);
+    try {
+      const res = await clearAllProfessorQuestionAttempts(professorUid);
+      if (!res.ok) {
+        notifyError(res.error || 'Não foi possível limpar seus testes.');
+        return;
+      }
+      setProfessorAttempts([]);
+      setClearTestsModalOpen(false);
+      notify('Todos os seus testes de resolução foram limpos.');
+    } finally {
+      setClearingTests(false);
+    }
+  };
 
   // ========================
   // 1. BANCO GERAL (PAGINADO)
@@ -106,6 +232,35 @@ export function QuestionBankAdminModule({
   const [sendTargetQuestion, setSendTargetQuestion] = useState<QuestionBankItem | null>(null);
   const [selectedStudentIdsForSend, setSelectedStudentIdsForSend] = useState<string[]>([]);
   const [sendingToStudents, setSendingToStudents] = useState(false);
+
+  // ========================
+  // 1B. RESPOSTAS DOS ALUNOS (EDIÇÃO / REMOÇÃO DE ACERTOS E ERROS)
+  // ========================
+  const [answersStudentFilter, setAnswersStudentFilter] = useState<string>(
+    selectedStudentId !== 'all' ? selectedStudentId : 'all'
+  );
+  const [answersStatusFilter, setAnswersStatusFilter] = useState<
+    'all' | 'correct' | 'wrong' | 'pending'
+  >('all');
+  const [hydratedQuestionsById, setHydratedQuestionsById] = useState<
+    Record<string, QuestionBankItem>
+  >({});
+  const [hydratingAnswers, setHydratingAnswers] = useState(false);
+  const [openAnswerMenuId, setOpenAnswerMenuId] = useState<string | null>(null);
+
+  // Modal Editar Resposta / Situação do Aluno
+  const [editingAnswerRecord, setEditingAnswerRecord] = useState<StudentQuestionRecord | null>(
+    null
+  );
+  const [editAnswerStatus, setEditAnswerStatus] = useState<StudentAnswerEditStatus>('correct');
+  const [editAnswerOption, setEditAnswerOption] = useState<QuestionOptionLetter>('A');
+  const [savingEditedAnswer, setSavingEditedAnswer] = useState(false);
+
+  // Modal Remover Registro de Resposta do Aluno
+  const [deletingAnswerRecord, setDeletingAnswerRecord] = useState<StudentQuestionRecord | null>(
+    null
+  );
+  const [deletingAnswer, setDeletingAnswer] = useState(false);
 
   // ========================
   // 2. GERAR COM IA (GEMINI)
@@ -154,10 +309,191 @@ export function QuestionBankAdminModule({
   useEffect(() => {
     if (selectedStudentId !== 'all') {
       setAiTargetStudentId(selectedStudentId);
-    } else if (!aiTargetStudentId && activeStudents[0]?.id) {
-      setAiTargetStudentId(activeStudents[0].id);
+      setAnswersStudentFilter(selectedStudentId);
+    } else {
+      if (!aiTargetStudentId && activeStudents[0]?.id) {
+        setAiTargetStudentId(activeStudents[0].id);
+      }
+      setAnswersStudentFilter('all');
     }
   }, [selectedStudentId, activeStudents, aiTargetStudentId]);
+
+  // Hidrata metadados das questões vinculadas às respostas dos alunos quando a aba estiver aberta
+  useEffect(() => {
+    if (activeTab !== 'student_answers') return;
+    const knownIds = new Set<string>([
+      ...bankItems.map((q) => q.id),
+      ...aiGeneratedPreview.map((q) => q.id),
+      ...Object.keys(hydratedQuestionsById),
+    ]);
+    const missingIds = Array.from(
+      new Set(studentQuestionRecords.map((r) => r.questionId).filter((id) => !knownIds.has(id)))
+    );
+    if (missingIds.length === 0) return;
+
+    let active = true;
+    setHydratingAnswers(true);
+    void fetchQuestionBankItemsByIds(missingIds)
+      .then((items) => {
+        if (!active) return;
+        setHydratedQuestionsById((prev) => {
+          const next = { ...prev };
+          for (const item of items) {
+            next[item.id] = item;
+          }
+          return next;
+        });
+      })
+      .finally(() => {
+        if (active) setHydratingAnswers(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [activeTab, studentQuestionRecords, bankItems, aiGeneratedPreview, hydratedQuestionsById]);
+
+  const questionLookupMap = useMemo(() => {
+    const map = new Map<string, QuestionBankItem>();
+    for (const q of Object.values(hydratedQuestionsById)) map.set(q.id, q);
+    for (const q of bankItems) map.set(q.id, q);
+    for (const q of aiGeneratedPreview) map.set(q.id, q);
+    return map;
+  }, [hydratedQuestionsById, bankItems, aiGeneratedPreview]);
+
+  const studentByAnyId = useMemo(() => {
+    const map = new Map<string, (typeof state.students)[number]>();
+    for (const st of state.students) {
+      map.set(st.id, st);
+      if (st.authUid) map.set(st.authUid, st);
+    }
+    return map;
+  }, [state.students]);
+
+  const filteredStudentAnswers = useMemo(() => {
+    const selectedStudent =
+      answersStudentFilter !== 'all'
+        ? state.students.find((s) => s.id === answersStudentFilter) ?? null
+        : null;
+    const allowedIds = selectedStudent
+      ? new Set([selectedStudent.id, selectedStudent.authUid].filter(Boolean) as string[])
+      : null;
+
+    return [...studentQuestionRecords]
+      .filter((rec) => {
+        if (allowedIds && !allowedIds.has(rec.studentId)) return false;
+        if (answersStatusFilter === 'correct') return rec.selectedOption !== null && rec.isCorrect === true;
+        if (answersStatusFilter === 'wrong') return rec.selectedOption !== null && rec.isCorrect === false;
+        if (answersStatusFilter === 'pending') return rec.selectedOption === null;
+        return true;
+      })
+      .sort((a, b) =>
+        (b.answeredAt ?? b.createdAt ?? '').localeCompare(a.answeredAt ?? a.createdAt ?? '')
+      );
+  }, [studentQuestionRecords, answersStudentFilter, answersStatusFilter, state.students]);
+
+  const filteredStudentAnswerStats = useMemo(() => {
+    const selectedStudent =
+      answersStudentFilter !== 'all'
+        ? state.students.find((s) => s.id === answersStudentFilter) ?? null
+        : null;
+    const allowedIds = selectedStudent
+      ? new Set([selectedStudent.id, selectedStudent.authUid].filter(Boolean) as string[])
+      : null;
+    const scoped = allowedIds
+      ? studentQuestionRecords.filter((r) => allowedIds.has(r.studentId))
+      : studentQuestionRecords;
+    const base = computeStudentQuestionStats(scoped);
+    const pendingTotal = scoped.filter((r) => r.selectedOption === null).length;
+    return { ...base, pendingTotal };
+  }, [studentQuestionRecords, answersStudentFilter, state.students]);
+
+  const handleOpenEditAnswerModal = (record: StudentQuestionRecord) => {
+    const q = questionLookupMap.get(record.questionId);
+    const officialKey: QuestionOptionLetter = q?.correctOption ?? 'A';
+    setEditingAnswerRecord(record);
+    if (record.selectedOption === null) {
+      setEditAnswerStatus('pending');
+      setEditAnswerOption(officialKey);
+    } else if (record.isCorrect) {
+      setEditAnswerStatus('correct');
+      setEditAnswerOption(record.selectedOption);
+    } else {
+      setEditAnswerStatus('wrong');
+      setEditAnswerOption(record.selectedOption);
+    }
+  };
+
+  const handleChangeEditStatus = (nextStatus: StudentAnswerEditStatus) => {
+    setEditAnswerStatus(nextStatus);
+    const q = editingAnswerRecord ? questionLookupMap.get(editingAnswerRecord.questionId) : null;
+    const officialKey: QuestionOptionLetter = q?.correctOption ?? 'A';
+    if (nextStatus === 'correct') {
+      setEditAnswerOption(officialKey);
+    } else if (nextStatus === 'wrong' && editAnswerOption === officialKey) {
+      const firstWrong = QUESTION_OPTION_LETTERS.find((l) => l !== officialKey) ?? 'A';
+      setEditAnswerOption(firstWrong);
+    }
+  };
+
+  const handleChangeEditOption = (nextOption: QuestionOptionLetter) => {
+    setEditAnswerOption(nextOption);
+    const q = editingAnswerRecord ? questionLookupMap.get(editingAnswerRecord.questionId) : null;
+    if (q) {
+      setEditAnswerStatus(nextOption === q.correctOption ? 'correct' : 'wrong');
+    }
+  };
+
+  const handleSaveEditedStudentAnswer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingAnswerRecord || savingEditedAnswer) return;
+    const q = questionLookupMap.get(editingAnswerRecord.questionId);
+    const officialKey: QuestionOptionLetter = q?.correctOption ?? 'A';
+    const resolved = resolveEditedStudentAnswer({
+      statusMode: editAnswerStatus,
+      selectedOption: editAnswerOption,
+      correctOption: officialKey,
+    });
+
+    setSavingEditedAnswer(true);
+    try {
+      const res = await adminUpdateStudentQuestionRecord({
+        recordId: editingAnswerRecord.id,
+        selectedOption: resolved.selectedOption,
+        isCorrect: resolved.isCorrect,
+        resetToPending: resolved.resetToPending,
+      });
+      if (res.ok === false) {
+        notifyError(res.error);
+        return;
+      }
+      setEditingAnswerRecord(null);
+      notify(
+        resolved.resetToPending
+          ? 'Questão devolvida para Pendente — o aluno poderá refazê-la.'
+          : resolved.isCorrect
+            ? 'Resposta do aluno atualizada para Acerto e indicadores recalculados.'
+            : 'Resposta do aluno atualizada para Erro e indicadores recalculados.'
+      );
+    } finally {
+      setSavingEditedAnswer(false);
+    }
+  };
+
+  const handleConfirmDeleteStudentAnswer = async () => {
+    if (!deletingAnswerRecord || deletingAnswer) return;
+    setDeletingAnswer(true);
+    try {
+      const res = await adminDeleteStudentQuestionRecord(deletingAnswerRecord.id);
+      if (!res.ok) {
+        notifyError(res.error || 'Não foi possível remover o registro do aluno.');
+        return;
+      }
+      setDeletingAnswerRecord(null);
+      notify('Registro removido e estatísticas do aluno recalculadas.');
+    } finally {
+      setDeletingAnswer(false);
+    }
+  };
 
   // Disciplinas sugeridas por área no gerador e filtro
   const aiSubjectOptions = useMemo(() => {
@@ -763,14 +1099,22 @@ export function QuestionBankAdminModule({
 
           {aiGeneratedPreview.length > 0 && (
             <div className="space-y-4">
-              <h4 className="text-sm font-bold text-[#0F172A] dark:text-[#F8FAFC]">
-                Questões recém-geradas ({aiGeneratedPreview.length})
-              </h4>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="text-sm font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                  Questões recém-geradas ({aiGeneratedPreview.length})
+                </h4>
+                <span className="text-xs text-slate-500 dark:text-[#94A3B8]">
+                  Você pode clicar nas alternativas para testar as questões antes de enviar.
+                </span>
+              </div>
               {aiGeneratedPreview.map((q) => (
                 <QuestionCardRenderer
                   key={q.id}
                   question={q}
                   mode="admin"
+                  professorAttempt={professorAttemptByQuestionId.get(q.id) ?? null}
+                  onSubmitProfessorAnswer={handleSubmitProfessorAnswer}
+                  onDeleteProfessorAttempt={handleDeleteProfessorAttempt}
                   onOpenImage={setLightbox}
                   onSendToStudent={handleOpenSendDrawer}
                   onDeleteQuestion={handleDeleteQuestion}
@@ -918,6 +1262,45 @@ export function QuestionBankAdminModule({
       {/* ================================================================= */}
       {activeTab === 'bank' && (
         <div className="space-y-5 min-w-0">
+          {/* Resumo compacto de desempenho privado do professor */}
+          <div className={`${CARD_CLASS} px-4 py-3.5 sm:px-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3.5 min-w-0`}>
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                Seu Modo Interativo de Resolução
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-[#94A3B8] mt-0.5">
+                Teste as questões clicando nas alternativas A–E. Seus testes são privados e não entram nas médias dos alunos.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 shrink-0">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 text-xs font-mono tabular-nums">
+                <span className="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/[0.08] text-[#0F172A] dark:text-[#F8FAFC] font-semibold">
+                  Respondidas: {professorStats.answeredCount}
+                </span>
+                <span className="px-2.5 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200/80 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-300 font-semibold">
+                  Acertos: {professorStats.correctCount}
+                </span>
+                <span className="px-2.5 py-1.5 rounded-xl bg-rose-50 dark:bg-rose-500/15 border border-rose-200/80 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 font-semibold">
+                  Erros: {professorStats.wrongCount}
+                </span>
+                <span className="px-2.5 py-1.5 rounded-xl bg-indigo-50 dark:bg-[#3B49DF]/20 border border-indigo-200/80 dark:border-[#3B49DF]/35 text-[#241EA8] dark:text-[#A5B4FC] font-semibold">
+                  {professorStats.accuracyPct}% de acerto
+                </span>
+              </div>
+
+              <button
+                type="button"
+                disabled={professorStats.answeredCount === 0}
+                onClick={() => setClearTestsModalOpen(true)}
+                className="min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white hover:bg-slate-50 dark:bg-[#1B2436] dark:hover:bg-[#232F46] disabled:opacity-40 disabled:cursor-not-allowed text-xs font-semibold text-slate-600 dark:text-slate-300 inline-flex items-center gap-1.5 cursor-pointer color-transition whitespace-nowrap"
+              >
+                <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                <span>Limpar meus testes</span>
+              </button>
+            </div>
+          </div>
+
           <div className={`${CARD_CLASS} p-4 sm:p-5 space-y-3 min-w-0`}>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
               <div className="sm:col-span-2 lg:col-span-1 relative min-w-0">
@@ -1019,6 +1402,9 @@ export function QuestionBankAdminModule({
                   key={q.id}
                   question={q}
                   mode="admin"
+                  professorAttempt={professorAttemptByQuestionId.get(q.id) ?? null}
+                  onSubmitProfessorAnswer={handleSubmitProfessorAnswer}
+                  onDeleteProfessorAttempt={handleDeleteProfessorAttempt}
                   onOpenImage={setLightbox}
                   onSendToStudent={handleOpenSendDrawer}
                   onDeleteQuestion={handleDeleteQuestion}
@@ -1047,6 +1433,208 @@ export function QuestionBankAdminModule({
                   </button>
                 </div>
               )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ================================================================= */}
+      {/* SUB-ABA 4: RESPOSTAS DOS ALUNOS (EDITAR / REMOVER ACERTOS E ERROS) */}
+      {/* ================================================================= */}
+      {activeTab === 'student_answers' && (
+        <div className="space-y-5 min-w-0">
+          {/* Filtros + KPIs das respostas dos alunos */}
+          <div className={`${CARD_CLASS} p-4 sm:p-5 space-y-4 min-w-0`}>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h3 className="text-sm sm:text-base font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                  Respostas dos Alunos nas Questões ENEM
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-[#94A3B8] mt-0.5">
+                  Acompanhe acertos, erros e pendências. Edite ou remova registros pelo menu de ações para recalcular automaticamente o painel e os relatórios do aluno.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 text-xs font-mono tabular-nums shrink-0">
+                <span className="px-2.5 py-1 rounded-xl bg-slate-100 dark:bg-white/[0.06] text-[#0F172A] dark:text-[#F8FAFC] font-semibold">
+                  Resp.: {filteredStudentAnswerStats.answeredCount}
+                </span>
+                <span className="px-2.5 py-1 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-semibold">
+                  Acertos: {filteredStudentAnswerStats.correctCount}
+                </span>
+                <span className="px-2.5 py-1 rounded-xl bg-rose-50 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300 font-semibold">
+                  Erros: {filteredStudentAnswerStats.wrongCount}
+                </span>
+                <span className="px-2.5 py-1 rounded-xl bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 font-semibold">
+                  Pend.: {filteredStudentAnswerStats.pendingTotal}
+                </span>
+                <span className="px-2.5 py-1 rounded-xl bg-indigo-50 dark:bg-[#3B49DF]/20 text-[#241EA8] dark:text-[#A5B4FC] font-semibold">
+                  {filteredStudentAnswerStats.accuracyPct}%
+                </span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <CustomSelect
+                aria-label="Filtrar respostas por aluno"
+                value={answersStudentFilter}
+                onChange={setAnswersStudentFilter}
+                options={[
+                  { value: 'all', label: 'Todos os alunos' },
+                  ...state.students.map((st) => ({
+                    value: st.id,
+                    label: `${st.fullName.replace(' (Demo)', '')} (${st.studentCode})`,
+                  })),
+                ]}
+                className="w-full"
+              />
+              <CustomSelect
+                aria-label="Filtrar respostas por situação"
+                value={answersStatusFilter}
+                onChange={(val) =>
+                  setAnswersStatusFilter(val as 'all' | 'correct' | 'wrong' | 'pending')
+                }
+                options={[
+                  { value: 'all', label: 'Todas as situações' },
+                  { value: 'correct', label: 'Acertos' },
+                  { value: 'wrong', label: 'Erros' },
+                  { value: 'pending', label: 'Pendentes (aguardando aluno)' },
+                ]}
+                className="w-full"
+              />
+            </div>
+          </div>
+
+          {hydratingAnswers && filteredStudentAnswers.length > 0 && (
+            <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-[#94A3B8] px-1">
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-[#241EA8] dark:text-[#818CF8]" />
+              <span>Carregando detalhes das questões...</span>
+            </div>
+          )}
+
+          {filteredStudentAnswers.length === 0 ? (
+            <div className={`${CARD_CLASS} p-10 text-center space-y-2`}>
+              <p className="text-sm font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
+                Nenhuma resposta encontrada para este filtro.
+              </p>
+              <p className="text-xs text-slate-500 dark:text-[#94A3B8]">
+                Envie questões do Banco Geral ou aguarde os alunos responderem no Portal do Aluno.
+              </p>
+            </div>
+          ) : (
+            <div className={`${CARD_CLASS} divide-y divide-slate-100 dark:divide-white/[0.06] overflow-visible`}>
+              {filteredStudentAnswers.map((rec) => {
+                const st = studentByAnyId.get(rec.studentId);
+                const studentName = (st?.fullName ?? 'Estudante').replace(' (Demo)', '');
+                const question = questionLookupMap.get(rec.questionId);
+                const isPending = rec.selectedOption === null;
+                const isCorrect = rec.isCorrect === true;
+                const dateIso = (rec.answeredAt ?? rec.createdAt ?? '').slice(0, 10);
+
+                return (
+                  <div
+                    key={rec.id}
+                    className="p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/70 dark:hover:bg-[#1B2436]/35 color-transition first:rounded-t-2xl last:rounded-b-2xl"
+                  >
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-bold text-[#0F172A] dark:text-[#F8FAFC] truncate">
+                          {studentName}
+                        </span>
+                        {st?.studentCode && (
+                          <span className="text-[11px] font-mono text-slate-500 dark:text-[#94A3B8]">
+                            {st.studentCode}
+                          </span>
+                        )}
+                        <span
+                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[11px] font-semibold border ${
+                            isPending
+                              ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30'
+                              : isCorrect
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30'
+                                : 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30'
+                          }`}
+                        >
+                          {isPending ? (
+                            <>
+                              <Clock className="w-3 h-3 shrink-0" />
+                              <span>Pendente</span>
+                            </>
+                          ) : isCorrect ? (
+                            <>
+                              <CheckCircle2 className="w-3 h-3 shrink-0" />
+                              <span>Acerto</span>
+                            </>
+                          ) : (
+                            <>
+                              <XCircle className="w-3 h-3 shrink-0" />
+                              <span>Erro</span>
+                            </>
+                          )}
+                        </span>
+                      </div>
+
+                      <div className="text-xs font-semibold text-slate-700 dark:text-slate-200 break-words">
+                        {question
+                          ? `${question.subject} · ${question.topic || question.area}`
+                          : `Questão ${rec.questionId}`}
+                      </div>
+
+                      {question?.statement && (
+                        <p className="text-xs text-slate-500 dark:text-[#94A3B8] line-clamp-2 leading-relaxed">
+                          {question.statement}
+                        </p>
+                      )}
+
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono tabular-nums text-slate-500 dark:text-[#94A3B8]">
+                        <span>
+                          {isPending
+                            ? 'Aguardando resposta'
+                            : `Marcada: ${rec.selectedOption}${
+                                question ? ` · Gabarito: ${question.correctOption}` : ''
+                              }`}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span>
+                          {rec.assignedBy === 'professor' ? 'Lista do professor' : 'Prática livre'}
+                        </span>
+                        {dateIso && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span>{formatIsoDateToBr(dateIso)}</span>
+                          </>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="shrink-0 flex items-center justify-end">
+                      <RowActionsMenu
+                        label={`Ações para resposta de ${studentName}`}
+                        isOpen={openAnswerMenuId === rec.id}
+                        onToggle={() =>
+                          setOpenAnswerMenuId((prev) => (prev === rec.id ? null : rec.id))
+                        }
+                        onClose={() => setOpenAnswerMenuId(null)}
+                        items={[
+                          {
+                            id: 'edit-student-answer',
+                            label: 'Editar resposta / situação',
+                            icon: <Pencil className="w-4 h-4 text-[#241EA8] dark:text-[#818CF8]" />,
+                            onClick: () => handleOpenEditAnswerModal(rec),
+                          },
+                          {
+                            id: 'delete-student-answer',
+                            label: 'Remover acerto/erro',
+                            icon: <Trash2 className="w-4 h-4" />,
+                            tone: 'danger',
+                            dividerBefore: true,
+                            onClick: () => setDeletingAnswerRecord(rec),
+                          },
+                        ]}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>
@@ -1165,7 +1753,264 @@ export function QuestionBankAdminModule({
         )}
       </SlideOverDrawer>
 
+      {/* Modal rápido e opaco: Confirmar Limpeza dos Testes do Professor */}
+      <FastOpaqueModal
+        open={clearTestsModalOpen}
+        onClose={() => {
+          if (!clearingTests) setClearTestsModalOpen(false);
+        }}
+        maxWidthClass="max-w-md"
+        ariaLabel="Confirmar limpeza dos testes do professor"
+      >
+        <div className="p-5 sm:p-6 space-y-4">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h3 className="text-base font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                Limpar meus testes?
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-[#94A3B8] mt-1 leading-relaxed">
+                Todas as suas {professorStats.answeredCount} resposta(s) de teste serão removidas para você começar novamente. Os registros e médias dos alunos não são afetados.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setClearTestsModalOpen(false)}
+              disabled={clearingTests}
+              aria-label="Fechar janela"
+              className="min-h-[40px] min-w-[40px] rounded-xl text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-white/[0.06] inline-flex items-center justify-center cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-2">
+            <button
+              type="button"
+              disabled={clearingTests}
+              onClick={() => setClearTestsModalOpen(false)}
+              className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#1B2436] text-xs font-semibold text-[#0F172A] dark:text-[#F8FAFC] cursor-pointer"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              disabled={clearingTests}
+              onClick={() => void handleConfirmClearAllProfessorTests()}
+              className="min-h-[44px] px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
+            >
+              {clearingTests ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Limpando...</span>
+                </>
+              ) : (
+                <>
+                  <RotateCcw className="w-4 h-4" />
+                  <span>Limpar meus testes</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+      </FastOpaqueModal>
+
+      {/* Modal rápido e opaco: Editar Resposta / Situação do Aluno */}
+      <FastOpaqueModal
+        open={Boolean(editingAnswerRecord)}
+        onClose={() => {
+          if (!savingEditedAnswer) setEditingAnswerRecord(null);
+        }}
+        maxWidthClass="max-w-lg"
+        ariaLabel="Editar resposta ou situação do aluno"
+      >
+        {editingAnswerRecord && (() => {
+          const st = studentByAnyId.get(editingAnswerRecord.studentId);
+          const q = questionLookupMap.get(editingAnswerRecord.questionId);
+          return (
+            <form onSubmit={handleSaveEditedStudentAnswer} className="p-5 sm:p-6 space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <h3 className="text-base font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                    Editar resposta do aluno
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-[#94A3B8] mt-0.5 truncate">
+                    {(st?.fullName ?? 'Estudante').replace(' (Demo)', '')}
+                    {st?.studentCode ? ` · ${st.studentCode}` : ''}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setEditingAnswerRecord(null)}
+                  disabled={savingEditedAnswer}
+                  aria-label="Fechar janela"
+                  className="min-h-[40px] min-w-[40px] rounded-xl text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-white/[0.06] inline-flex items-center justify-center cursor-pointer shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {q && (
+                <div className="rounded-xl bg-slate-50 dark:bg-[#0B1220] border border-slate-200 dark:border-white/[0.08] p-3.5 space-y-1">
+                  <div className="text-xs font-semibold text-[#241EA8] dark:text-[#A5B4FC]">
+                    {q.subject} · {q.topic || q.area} · Gabarito oficial: Alternativa {q.correctOption}
+                  </div>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2">
+                    {q.statement}
+                  </p>
+                </div>
+              )}
+
+              <div className="space-y-3">
+                <div>
+                  <label
+                    htmlFor="edit-student-answer-status"
+                    className="block text-xs font-semibold text-[#0F172A] dark:text-[#F8FAFC] mb-1.5"
+                  >
+                    Situação da questão
+                  </label>
+                  <CustomSelect
+                    id="edit-student-answer-status"
+                    aria-label="Situação da questão"
+                    value={editAnswerStatus}
+                    onChange={(val) => handleChangeEditStatus(val as StudentAnswerEditStatus)}
+                    options={[
+                      { value: 'correct', label: 'Acerto' },
+                      { value: 'wrong', label: 'Erro' },
+                      {
+                        value: 'pending',
+                        label: 'Voltar para Pendente (aluno poderá refazer)',
+                      },
+                    ]}
+                    className="w-full"
+                  />
+                </div>
+
+                {editAnswerStatus !== 'pending' && (
+                  <div>
+                    <label
+                      htmlFor="edit-student-answer-option"
+                      className="block text-xs font-semibold text-[#0F172A] dark:text-[#F8FAFC] mb-1.5"
+                    >
+                      Alternativa marcada
+                    </label>
+                    <CustomSelect
+                      id="edit-student-answer-option"
+                      aria-label="Alternativa marcada"
+                      value={editAnswerOption}
+                      onChange={(val) => handleChangeEditOption(val as QuestionOptionLetter)}
+                      options={QUESTION_OPTION_LETTERS.map((letter) => ({
+                        value: letter,
+                        label:
+                          q && letter === q.correctOption
+                            ? `Alternativa ${letter} (Gabarito oficial)`
+                            : `Alternativa ${letter}`,
+                      }))}
+                      className="w-full"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-2 border-t border-slate-100 dark:border-white/[0.06]">
+                <button
+                  type="button"
+                  disabled={savingEditedAnswer}
+                  onClick={() => setEditingAnswerRecord(null)}
+                  className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#1B2436] text-xs font-semibold text-[#0F172A] dark:text-[#F8FAFC] cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingEditedAnswer}
+                  className="min-h-[44px] px-5 py-2 rounded-xl bg-[#241EA8] hover:bg-[#19147A] dark:bg-[#3B49DF] dark:hover:bg-[#4F5CEB] disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  {savingEditedAnswer ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>Salvando...</span>
+                    </>
+                  ) : (
+                    <span>Salvar alteração</span>
+                  )}
+                </button>
+              </div>
+            </form>
+          );
+        })()}
+      </FastOpaqueModal>
+
+      {/* Modal rápido e opaco: Confirmar Remoção de Registro de Aluno */}
+      <FastOpaqueModal
+        open={Boolean(deletingAnswerRecord)}
+        onClose={() => {
+          if (!deletingAnswer) setDeletingAnswerRecord(null);
+        }}
+        maxWidthClass="max-w-md"
+        ariaLabel="Confirmar remoção do registro de resposta"
+      >
+        {deletingAnswerRecord && (
+          <div className="p-5 sm:p-6 space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-base font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                  Remover acerto/erro do aluno?
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-[#94A3B8] mt-1 leading-relaxed">
+                  Esta resposta será removida do histórico de{' '}
+                  <strong className="text-[#0F172A] dark:text-[#F8FAFC]">
+                    {(
+                      studentByAnyId.get(deletingAnswerRecord.studentId)?.fullName ?? 'Estudante'
+                    ).replace(' (Demo)', '')}
+                  </strong>
+                  , recalculando imediatamente &ldquo;Questões no Mês&rdquo;, a taxa de acerto e os relatórios individuais.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDeletingAnswerRecord(null)}
+                disabled={deletingAnswer}
+                aria-label="Fechar janela"
+                className="min-h-[40px] min-w-[40px] rounded-xl text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-white/[0.06] inline-flex items-center justify-center cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={deletingAnswer}
+                onClick={() => setDeletingAnswerRecord(null)}
+                className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#1B2436] text-xs font-semibold text-[#0F172A] dark:text-[#F8FAFC] cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={deletingAnswer}
+                onClick={() => void handleConfirmDeleteStudentAnswer()}
+                className="min-h-[44px] px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
+              >
+                {deletingAnswer ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Removendo...</span>
+                  </>
+                ) : (
+                  <>
+                    <Trash2 className="w-4 h-4" />
+                    <span>Remover registro</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        )}
+      </FastOpaqueModal>
+
       <ImageLightbox image={lightbox} onClose={() => setLightbox(null)} />
     </div>
   );
 }
+

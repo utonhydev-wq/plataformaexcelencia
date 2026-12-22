@@ -1,6 +1,7 @@
 import React from 'react';
 import { Printer } from 'lucide-react';
-import type { PortalState, Student } from '../../types/academic';
+import type { PortalState, QuestionLog, Student } from '../../types/academic';
+import { usePortal } from '../../services/dataStore';
 import {
   calculateAcademicAverage,
   calculateAttendanceStats,
@@ -11,6 +12,7 @@ import {
   getStudentLiveClassReportSummary,
   mergeAttendanceWithLiveClasses,
 } from '../../utils/liveClassUtils';
+import { computeCombinedStudentQuestionMetrics } from '../../utils/questionBankUtils';
 import { BrandLogo, FourStripeBar } from './BrandMark';
 
 function formatReportPrintTitle(fullName: string): string {
@@ -34,6 +36,7 @@ export function ReportCover2026({
   isTeacherCopy: boolean;
   onExported?: () => void;
 }) {
+  const { studentQuestionRecords } = usePortal();
   const publishedOnly = !isTeacherCopy;
   const stAssess = state.assessments.filter(
     (a) => a.studentId === student.id && (!publishedOnly || a.isPublished)
@@ -57,6 +60,29 @@ export function ReportCover2026({
   const stQ = state.questions.filter(
     (q) => q.studentId === student.id && (!publishedOnly || q.isPublished)
   );
+  const combinedQuestionStats = computeCombinedStudentQuestionMetrics({
+    manualLogs: stQ,
+    studentQuestionRecords,
+    studentIds: [student.id, student.authUid],
+  });
+  const effectiveQuestionsForProd: QuestionLog[] =
+    combinedQuestionStats.bankAnsweredCount > 0
+      ? [
+          ...stQ,
+          {
+            id: `bank-summary-${student.id}`,
+            studentId: student.id,
+            subjectId: state.subjects[0]?.id ?? '',
+            logDate: new Date().toISOString().slice(0, 10),
+            totalQuestions: combinedQuestionStats.bankAnsweredCount,
+            correctAnswers: combinedQuestionStats.bankCorrectCount,
+            difficulty: 'Mista',
+            sourceBoard: 'ENEM',
+            observations: '',
+            isPublished: true,
+          },
+        ]
+      : stQ;
   const stRead = state.readings.filter(
     (r) => r.studentId === student.id && (!publishedOnly || r.isPublished)
   );
@@ -75,7 +101,7 @@ export function ReportCover2026({
   const acad = calculateAcademicAverage(stAssess, stEssays, state.settings);
   const att = calculateAttendanceStats(stAtt);
   const prod = calculateProductivityIndex({
-    questions: stQ,
+    questions: effectiveQuestionsForProd,
     essays: stEssays,
     readings: stRead,
     activities: stAct,
@@ -215,11 +241,44 @@ export function ReportCover2026({
             <div className="text-2xl font-bold tabular-nums text-emerald-600 dark:text-emerald-400 mt-1">
               {prod.index !== null ? `${prod.index}/100` : '—'}
             </div>
-            <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-              Independente da nota
+            <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+              {combinedQuestionStats.totalQuestions > 0
+                ? `${combinedQuestionStats.correctAnswers}/${combinedQuestionStats.totalQuestions} questões (${combinedQuestionStats.accuracyPct}%)`
+                : 'Independente da nota'}
             </div>
           </div>
         </div>
+
+        {/* Consolidado de Questões ENEM (respostas interativas do aluno) */}
+        {combinedQuestionStats.bankAnsweredCount > 0 && (
+          <div className="rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-slate-50/70 dark:bg-[#090E1A]/50 px-4 py-3 flex flex-wrap items-center justify-between gap-3 print-avoid-break">
+            <div className="text-xs font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
+              Banco de Questões ENEM (Respostas Individuais)
+            </div>
+            <div className="flex flex-wrap items-center gap-3 text-xs font-mono tabular-nums">
+              <span className="text-slate-600 dark:text-slate-300">
+                Respondidas: <strong>{combinedQuestionStats.bankAnsweredCount}</strong>
+              </span>
+              <span className="text-emerald-700 dark:text-emerald-400">
+                Acertos: <strong>{combinedQuestionStats.bankCorrectCount}</strong>
+              </span>
+              <span className="text-rose-600 dark:text-rose-400">
+                Erros:{' '}
+                <strong>
+                  {combinedQuestionStats.bankAnsweredCount - combinedQuestionStats.bankCorrectCount}
+                </strong>
+              </span>
+              <span className="font-semibold text-[#241EA8] dark:text-[#818CF8]">
+                {Math.round(
+                  (combinedQuestionStats.bankCorrectCount /
+                    combinedQuestionStats.bankAnsweredCount) *
+                    100
+                )}
+                % de acerto
+              </span>
+            </div>
+          </div>
+        )}
 
         {/* Lista responsiva de Desempenho por Disciplina — zero scroll horizontal */}
         {subjPerf.length > 0 && (

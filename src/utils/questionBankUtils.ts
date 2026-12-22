@@ -1,8 +1,10 @@
 import type {
+  ProfessorQuestionAttempt,
   QuestionBankArea,
   QuestionBankDifficulty,
   QuestionBankItem,
   QuestionBankSource,
+  QuestionLog,
   QuestionOptionLetter,
   StudentQuestionRecord,
 } from '../types/academic';
@@ -107,6 +109,16 @@ export function buildStudentQuestionDocId(studentId: string, questionId: string)
   const safeStudent = studentId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 60);
   const safeQuestion = questionId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 60);
   return `${safeStudent}__${safeQuestion}`;
+}
+
+/**
+ * Monta o ID determinístico do documento em `professor_question_attempts`
+ * no padrão `{professorUid}_{questionId}`, isolando as respostas do professor.
+ */
+export function buildProfessorAttemptDocId(professorUid: string, questionId: string): string {
+  const safeUid = professorUid.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 60) || 'professor';
+  const safeQuestion = questionId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 60);
+  return `${safeUid}_${safeQuestion}`;
 }
 
 /**
@@ -304,6 +316,133 @@ export function computeStudentQuestionStats(records: StudentQuestionRecord[]): {
 }
 
 /**
+ * Calcula estatísticas privadas das respostas de teste do professor
+ * (totalmente isoladas das métricas dos alunos e relatórios individuais).
+ */
+export function computeProfessorAttemptStats(attempts: ProfessorQuestionAttempt[]): {
+  answeredCount: number;
+  correctCount: number;
+  wrongCount: number;
+  accuracyPct: number;
+} {
+  let answeredCount = 0;
+  let correctCount = 0;
+  let wrongCount = 0;
+
+  for (const item of attempts) {
+    answeredCount++;
+    if (item.isCorrect) correctCount++;
+    else wrongCount++;
+  }
+
+  const accuracyPct = answeredCount > 0 ? Math.round((correctCount / answeredCount) * 100) : 0;
+  return { answeredCount, correctCount, wrongCount, accuracyPct };
+}
+
+export type StudentAnswerEditStatus = 'correct' | 'wrong' | 'pending';
+
+/**
+ * Resolve de forma consistente alternativa marcada e status de acerto/erro/pendente
+ * ao editar uma resposta de aluno pelo painel do professor.
+ */
+export function resolveEditedStudentAnswer(params: {
+  statusMode: StudentAnswerEditStatus;
+  selectedOption: QuestionOptionLetter;
+  correctOption: QuestionOptionLetter;
+}): {
+  selectedOption: QuestionOptionLetter | null;
+  isCorrect: boolean | null;
+  resetToPending: boolean;
+} {
+  const { statusMode, selectedOption, correctOption } = params;
+  if (statusMode === 'pending') {
+    return {
+      selectedOption: null,
+      isCorrect: null,
+      resetToPending: true,
+    };
+  }
+  if (statusMode === 'correct') {
+    return {
+      selectedOption: correctOption,
+      isCorrect: true,
+      resetToPending: false,
+    };
+  }
+  const wrongOption: QuestionOptionLetter =
+    selectedOption !== correctOption
+      ? selectedOption
+      : QUESTION_OPTION_LETTERS.find((letter) => letter !== correctOption) ?? 'A';
+  return {
+    selectedOption: wrongOption,
+    isCorrect: false,
+    resetToPending: false,
+  };
+}
+
+/**
+ * Combina lotes manuais (`QuestionLog`) com respostas reais do aluno no Banco de Questões
+ * (`student_questions`), respeitando filtro opcional de mês (`YYYY-MM` ou `'all'`).
+ * NUNCA inclui tentativas de teste do professor (`professor_question_attempts`).
+ */
+export function computeCombinedStudentQuestionMetrics(params: {
+  manualLogs: QuestionLog[];
+  studentQuestionRecords: StudentQuestionRecord[];
+  studentIds: Array<string | undefined | null>;
+  monthPrefix?: string;
+}): {
+  totalQuestions: number;
+  correctAnswers: number;
+  wrongAnswers: number;
+  accuracyPct: number | null;
+  bankAnsweredCount: number;
+  bankCorrectCount: number;
+} {
+  const allowedIds = new Set(params.studentIds.filter((id): id is string => Boolean(id)));
+  const monthPrefix = params.monthPrefix && params.monthPrefix !== 'all' ? params.monthPrefix : null;
+
+  const matchesMonth = (iso: string | null | undefined) => {
+    if (!monthPrefix) return true;
+    if (!iso) return false;
+    return iso.startsWith(monthPrefix);
+  };
+
+  let manualTotal = 0;
+  let manualCorrect = 0;
+  for (const log of params.manualLogs) {
+    if (!allowedIds.has(log.studentId)) continue;
+    if (!matchesMonth(log.logDate)) continue;
+    manualTotal += Math.max(0, log.totalQuestions);
+    manualCorrect += Math.max(0, Math.min(log.totalQuestions, log.correctAnswers));
+  }
+
+  let bankAnsweredCount = 0;
+  let bankCorrectCount = 0;
+  for (const rec of params.studentQuestionRecords) {
+    if (!allowedIds.has(rec.studentId)) continue;
+    if (rec.selectedOption === null) continue;
+    if (!matchesMonth(rec.answeredAt ?? rec.createdAt)) continue;
+    bankAnsweredCount++;
+    if (rec.isCorrect) bankCorrectCount++;
+  }
+
+  const totalQuestions = manualTotal + bankAnsweredCount;
+  const correctAnswers = manualCorrect + bankCorrectCount;
+  const wrongAnswers = Math.max(0, totalQuestions - correctAnswers);
+  const accuracyPct =
+    totalQuestions > 0 ? Math.round((correctAnswers / totalQuestions) * 100) : null;
+
+  return {
+    totalQuestions,
+    correctAnswers,
+    wrongAnswers,
+    accuracyPct,
+    bankAnsweredCount,
+    bankCorrectCount,
+  };
+}
+
+/**
  * Questões iniciais de demonstração (usadas SOMENTE quando Firebase não está configurado
  * no ambiente local, mantendo o módulo 100% interativo e testável offline).
  */
@@ -442,3 +581,51 @@ export const DEMO_QUESTION_BANK_SEED: QuestionBankItem[] = [
     createdBy: 'admin',
   },
 ];
+
+/**
+ * Registros iniciais de respostas de alunos para o Modo Demonstração (offline/local),
+ * permitindo testar imediatamente a aba "Respostas dos Alunos", edição e remoção.
+ */
+export const DEMO_STUDENT_QUESTIONS_SEED: StudentQuestionRecord[] = [
+  {
+    id: buildStudentQuestionDocId('demo-student-1', 'enem-2023-136'),
+    questionId: 'enem-2023-136',
+    studentId: 'demo-student-1',
+    assignedBy: 'professor',
+    selectedOption: 'C',
+    isCorrect: true,
+    answeredAt: '2027-05-14T15:20:00.000Z',
+    createdAt: '2027-05-13T10:00:00.000Z',
+  },
+  {
+    id: buildStudentQuestionDocId('demo-student-1', 'a1b2c3d4e5f60718293a4b5c'),
+    questionId: 'a1b2c3d4e5f60718293a4b5c',
+    studentId: 'demo-student-1',
+    assignedBy: 'professor',
+    selectedOption: 'C',
+    isCorrect: false,
+    answeredAt: '2027-05-15T18:05:00.000Z',
+    createdAt: '2027-05-14T11:30:00.000Z',
+  },
+  {
+    id: buildStudentQuestionDocId('demo-student-2', 'enem-2023-92'),
+    questionId: 'enem-2023-92',
+    studentId: 'demo-student-2',
+    assignedBy: 'pratica',
+    selectedOption: 'B',
+    isCorrect: true,
+    answeredAt: '2027-05-16T14:40:00.000Z',
+    createdAt: '2027-05-16T14:35:00.000Z',
+  },
+  {
+    id: buildStudentQuestionDocId('demo-student-2', 'enem-2022-48'),
+    questionId: 'enem-2022-48',
+    studentId: 'demo-student-2',
+    assignedBy: 'professor',
+    selectedOption: null,
+    isCorrect: null,
+    answeredAt: null,
+    createdAt: '2027-05-17T09:15:00.000Z',
+  },
+];
+

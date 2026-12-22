@@ -1,4 +1,4 @@
-const CACHE_NAME = 'plataforma-excelencia-pwa-v6';
+const CACHE_NAME = 'plataforma-excelencia-pwa-v7';
 const APP_SHELL_ASSETS = [
   '/',
   '/manifest.webmanifest',

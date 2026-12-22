@@ -289,7 +289,11 @@ service cloud.firestore {
 
       allow update: if isValidId(recordId)
         && (
-          isAdmin()
+          (isAdmin()
+            && (request.resource.data.selectedOption == null
+                || request.resource.data.selectedOption in ['A', 'B', 'C', 'D', 'E'])
+            && (request.resource.data.isCorrect == null
+                || request.resource.data.isCorrect is bool))
           || (isSignedIn()
               && resource.data.studentId == request.auth.uid
               && request.resource.data.studentId == request.auth.uid
@@ -301,6 +305,26 @@ service cloud.firestore {
         );
 
       allow delete: if isAdmin() && isValidId(recordId);
+    }
+
+    // ------------------------------------------------------------------------
+    // Auto-respostas e testes do Professor (100% isolado dos alunos e médias)
+    // ID determinístico: {professorUid}_{questionId}
+    // ------------------------------------------------------------------------
+    match /professor_question_attempts/{attemptId} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin()
+        && isValidId(attemptId)
+        && request.resource.data.professorUid == request.auth.uid
+        && request.resource.data.questionId is string
+        && isValidId(request.resource.data.questionId)
+        && attemptId == request.auth.uid + '_' + request.resource.data.questionId
+        && request.resource.data.selectedOption in ['A', 'B', 'C', 'D', 'E']
+        && request.resource.data.correctOption in ['A', 'B', 'C', 'D', 'E']
+        && request.resource.data.isCorrect is bool
+        && request.resource.data.answeredAt is string
+        && request.resource.data.updatedAt is string;
+      allow delete: if isAdmin() && isValidId(attemptId);
     }
 
     // ------------------------------------------------------------------------

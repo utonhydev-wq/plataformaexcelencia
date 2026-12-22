@@ -7,7 +7,7 @@ import {
   signOut,
   updatePassword,
 } from 'firebase/auth';
-import { collection, doc, getDoc, onSnapshot, query, where } from 'firebase/firestore';
+import { collection, doc, getDoc, limit, onSnapshot, query, where } from 'firebase/firestore';
 import {
   createDemoSeedState,
   createEmptyProductionState,
@@ -59,6 +59,7 @@ import type {
   ReadingLog,
   Student,
   StudentGoal,
+  StudentQuestionRecord,
   StudyScheduleItem,
   Subject,
   TopicMasteryRecord,
@@ -75,6 +76,10 @@ import {
   normalizeMeetUrl,
 } from '../utils/liveClassUtils';
 import { sendLiveClassEmailNotification } from './emailService';
+import {
+  readDemoStudentQuestionsSnapshot,
+  STUDENT_QUESTIONS_UPDATED_EVENT,
+} from './questionBankService';
 
 const LOCAL_STORAGE_KEY = 'plataforma_excelencia_demo_state_v1';
 
@@ -123,6 +128,7 @@ export type ToastTone = 'success' | 'info' | 'warning' | 'error';
 
 export interface PortalContextValue {
   state: PortalState;
+  studentQuestionRecords: StudentQuestionRecord[];
   allAlerts: PedagogicalAlert[];
   session: AuthSession | null;
   authChecked: boolean;
@@ -246,6 +252,9 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     isDemoMode ? loadInitialLocalState() : createEmptyProductionState()
   );
   const [session, setSession] = useState<AuthSession | null>(null);
+  const [studentQuestionRecords, setStudentQuestionRecords] = useState<StudentQuestionRecord[]>(
+    () => (isDemoMode ? readDemoStudentQuestionsSnapshot() : [])
+  );
   const [authChecked, setAuthChecked] = useState<boolean>(isDemoMode);
   const [isLoadingData, setIsLoadingData] = useState<boolean>(false);
   const [toast, setToast] = useState<{
@@ -414,11 +423,47 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
       }
     );
 
+    const studentQuestionsQuery =
+      session.role === 'admin'
+        ? query(collection(db, FIRESTORE_COLLECTIONS.studentQuestions), limit(300))
+        : query(
+            collection(db, FIRESTORE_COLLECTIONS.studentQuestions),
+            where('studentId', '==', session.studentId || '__none__'),
+            limit(300)
+          );
+
+    const unsubStudentQuestions = onSnapshot(
+      studentQuestionsQuery,
+      (snapshot) => {
+        const list: StudentQuestionRecord[] = snapshot.docs.map(
+          (d) => ({ ...(d.data() as Record<string, unknown>), id: d.id }) as StudentQuestionRecord
+        );
+        setStudentQuestionRecords(list);
+      },
+      () => {
+        // Falha silenciosa em caso de desconexão momentânea
+      }
+    );
+
     return () => {
       unsubClasses();
       unsubAttendances();
+      unsubStudentQuestions();
     };
   }, [isDemoMode, session?.role, session?.studentId]);
+
+  // Sincroniza respostas de questões dos alunos no Modo Demonstração quando editadas/removidas
+  useEffect(() => {
+    if (!isDemoMode || typeof window === 'undefined') return;
+    const syncDemo = () => setStudentQuestionRecords(readDemoStudentQuestionsSnapshot());
+    syncDemo();
+    window.addEventListener(STUDENT_QUESTIONS_UPDATED_EVENT, syncDemo);
+    window.addEventListener('storage', syncDemo);
+    return () => {
+      window.removeEventListener(STUDENT_QUESTIONS_UPDATED_EVENT, syncDemo);
+      window.removeEventListener('storage', syncDemo);
+    };
+  }, [isDemoMode]);
 
   // Alertas pedagógicos derivados da fonte única de verdade + overrides manuais
   const allAlerts = useMemo(() => {
@@ -2615,6 +2660,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     <PortalContext.Provider
       value={{
         state,
+        studentQuestionRecords,
         allAlerts,
         session,
         authChecked,

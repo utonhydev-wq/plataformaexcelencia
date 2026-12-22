@@ -14,6 +14,7 @@ import {
   AlertTriangle,
   BarChart3,
   BookOpenCheck,
+  ClipboardCheck,
   Database,
   FileCheck,
   Loader2,
@@ -184,9 +185,10 @@ export function QuestionsModule({ selectedStudentId }: { selectedStudentId: stri
       >
         {(
           [
+            { id: 'bank', label: 'Banco Geral', icon: Database },
+            { id: 'student_answers', label: 'Respostas dos Alunos', icon: ClipboardCheck },
             { id: 'ai', label: 'Gerar com IA', icon: Sparkles },
             { id: 'import', label: 'Importar ENEM Oficial', icon: BookOpenCheck },
-            { id: 'bank', label: 'Banco Geral', icon: Database },
             { id: 'logs', label: 'Lotes & Gráficos', icon: BarChart3 },
           ] as const
         ).map((tab) => {
